@@ -6,14 +6,26 @@ enum FullScreenAdKind: String, CaseIterable {
     case appOpen = "app_open"
 }
 
-/// Every place a rewarded ad may be offered. The button must always say what the player gets.
-enum RewardedPlacement: String {
+/// Every place a rewarded ad may be offered (handoff/02_DESIGN/MONETIZATION.md, "Where the ads sit", every [R]).
+/// The button must always say what the player gets before the tap. Rewarded stays for Pass and Remove Ads owners.
+enum RewardedPlacement: String, CaseIterable {
+    /// Fail panel "Soup spilled": "Get 2 hearts", then play on.
     case revive
+    /// Midnight Menu, last heart lost: one continue per run (AdDirector.canOfferEndlessContinue).
     case endlessContinue = "endless_continue"
+    /// Play screen, helper empty: "Get 1 free" for the hint.
     case hint
+    /// Play screen, helper empty: "Get 1 free" for Peek or Chopsticks.
     case booster
+    /// Helper refill panel: "Get 1 free" (when the screen does not say which helper).
+    case helperRefill = "helper_refill"
+    /// Win panel: "Double coins".
     case doubleCoins = "double_coins"
+    /// Map gift: "Take it twice".
     case dailyGiftDouble = "daily_gift_x2"
+    /// Shop: "+50 coins" (shop.free.text "Watch an ad, get 50 coins").
+    case shopFreeCoins = "shop_free_coins"
+    /// Skins: "Wear it for one level".
     case skinTryOut = "skin_try_out"
 }
 
@@ -23,6 +35,15 @@ enum RewardedOutcome {
     case closedEarly
     /// No ad could be shown: say "No ad available right now" and give nothing.
     case notAvailable
+
+    /// One friendly line for the screen; nil when the reward was given.
+    var message: String? {
+        switch self {
+        case .earned: return nil
+        case .closedEarly: return "The ad was closed early, so there is no reward. Nothing was lost."
+        case .notAvailable: return "No ad is available right now. Try again in a moment."
+        }
+    }
 }
 
 /// What the game needs from an ad SDK. AdMobAdsManager is the real one, MockAdsManager is for previews and tests.
