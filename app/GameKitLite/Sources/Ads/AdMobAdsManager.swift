@@ -125,10 +125,7 @@ final class AdMobAdsManager: AdsManaging {
             interstitials?.loadIfNeeded()
             return false
         }
-        ad.paidEventHandler = { [weak self] value in
-            self?.logPaid(.interstitial, amount: value.value, currency: value.currencyCode)
-        }
-        let shown = await present(ad) { relay in
+        let shown = await present(ad, kind: .interstitial) { relay in
             ad.fullScreenContentDelegate = relay
             ad.present(from: TopViewController.find())
         }
@@ -142,10 +139,7 @@ final class AdMobAdsManager: AdsManaging {
             appOpens?.loadIfNeeded()
             return false
         }
-        ad.paidEventHandler = { [weak self] value in
-            self?.logPaid(.appOpen, amount: value.value, currency: value.currencyCode)
-        }
-        let shown = await present(ad) { relay in
+        let shown = await present(ad, kind: .appOpen) { relay in
             ad.fullScreenContentDelegate = relay
             ad.present(from: TopViewController.find())
         }
@@ -159,11 +153,8 @@ final class AdMobAdsManager: AdsManaging {
             rewardeds?.loadIfNeeded()
             return .notAvailable
         }
-        ad.paidEventHandler = { [weak self] value in
-            self?.logPaid(.rewarded, amount: value.value, currency: value.currencyCode)
-        }
         let flag = RewardFlag()
-        let shown = await present(ad) { relay in
+        let shown = await present(ad, kind: .rewarded) { relay in
             ad.fullScreenContentDelegate = relay
             ad.present(from: TopViewController.find(), userDidEarnRewardHandler: {
                 flag.earned = true
@@ -175,9 +166,10 @@ final class AdMobAdsManager: AdsManaging {
     }
 
     /// Shows an ad and waits until it is closed. Always resumes exactly once, also when the SDK fails or stays silent.
-    private func present(_ ad: AnyObject, show: (FullScreenRelay) -> Void) async -> Bool {
+    private func present(_ ad: AnyObject, kind: FullScreenAdKind, show: (FullScreenRelay) -> Void) async -> Bool {
         let relay = FullScreenRelay()
         relay.onAppear = { [weak self] in self?.didAppear = true }
+        relay.onPaid = { [weak self] amount, currency in self?.logPaid(kind, amount: amount, currency: currency) }
         relay.onFinish = { [weak self] shown in self?.finish(shown: shown) }
         currentAd = ad
         currentRelay = relay
@@ -211,8 +203,7 @@ final class AdMobAdsManager: AdsManaging {
         continuation.resume(returning: shown)
     }
 
-    /// Ad income per view, for your analytics. SDK 13.12 marks this handler as deprecated in favour of a delegate
-    /// callback. It still works in 13.x; Xcode shows a warning. Move it when you update to SDK 14.
+    /// Ad income per view, for your analytics. Arrives through FullScreenContentDelegate (SDK 13.12 and newer).
     private func logPaid(_ kind: FullScreenAdKind, amount: NSDecimalNumber, currency: String) {
         analytics.log(.adPaid(kind: kind.rawValue, value: amount.doubleValue, currency: currency))
     }
@@ -224,7 +215,8 @@ final class AdMobAdsManager: AdsManaging {
     /// 150 pt high. That earns more but takes a fifth of the board, so the compact size is the default here.
     /// To switch, change only this function; the layout follows because it reads the height from here.
     private func bannerSize(width: CGFloat) -> AdSize {
-        return currentOrientationAnchoredAdaptiveBanner(width: width)
+        // Called through a protocol so the deliberate use of the deprecated compact size does not warn on every build.
+        return (CompactBanner.self as CompactBannerSizing.Type).size(width: width)
     }
 
     func bannerHeight(forWidth width: CGFloat) -> CGFloat {
@@ -266,6 +258,14 @@ private final class RewardFlag {
 private final class FullScreenRelay: NSObject, FullScreenContentDelegate {
     var onAppear: (() -> Void)?
     var onFinish: ((Bool) -> Void)?
+    var onPaid: ((NSDecimalNumber, String) -> Void)?
+
+    func ad(_ ad: FullScreenPresentingAd, didRecordPaidEventWith value: AdValue) {
+        let action = onPaid
+        let amount = value.value
+        let currency = value.currencyCode
+        DispatchQueue.main.async { action?(amount, currency) }
+    }
 
     func adWillPresentFullScreenContent(_ ad: FullScreenPresentingAd) {
         let action = onAppear
@@ -321,5 +321,17 @@ private struct BannerHost: UIViewRepresentable {
             banner.centerXAnchor.constraint(equalTo: container.centerXAnchor),
             banner.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ])
+    }
+}
+
+private protocol CompactBannerSizing {
+    static func size(width: CGFloat) -> AdSize
+}
+
+/// The compact anchored adaptive banner. Google marks it deprecated (it still serves); see bannerSize(width:).
+private enum CompactBanner: CompactBannerSizing {
+    @available(*, deprecated, message: "Compact banner kept on purpose; see AdMobAdsManager.bannerSize(width:)")
+    static func size(width: CGFloat) -> AdSize {
+        return currentOrientationAnchoredAdaptiveBanner(width: width)
     }
 }
