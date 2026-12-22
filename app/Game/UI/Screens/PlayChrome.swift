@@ -1,0 +1,507 @@
+import SwiftUI
+
+/// Heights of the play screen bands, SCREENS.md "Layout of the play screen" (points).
+struct PlayLayout: Equatable {
+    /// Udo and the HUD, under the status bar.
+    var hud: CGFloat
+    /// The helper bar under the bowl.
+    var helpers: CGFloat
+    /// Reserved banner strip, from level 1 (the banner itself shows from level 6).
+    var banner: CGFloat
+    /// Udo's size on this phone.
+    var udo: CGFloat
+    var isSmall: Bool
+
+    /// - Parameter screenHeight: the full screen height, safe areas included.
+    init(screenHeight: CGFloat, bannerHeight: CGFloat? = nil) {
+        let small = screenHeight < 740
+        let large = screenHeight >= 900
+        isSmall = small
+        hud = small ? 92 : (large ? 158 : 138)
+        helpers = small ? 66 : 76
+        banner = bannerHeight ?? SlurpTokens.number("sizes.banner", 50)
+        udo = small ? SlurpTokens.number("sizes.udoPlaySmallPhone", 104)
+            : (large ? SlurpTokens.number("sizes.udoPlayLargePhone", 172) : SlurpTokens.number("sizes.udoPlay", 150))
+    }
+
+    /// Where the bowl goes inside the safe area: everything between the HUD and the helper bar.
+    func boardInsets() -> EdgeInsets {
+        EdgeInsets(top: hud, leading: 0, bottom: helpers + banner, trailing: 0)
+    }
+}
+
+/// What the top HUD shows.
+struct PlayHUDState: Equatable {
+    enum Mode: Equatable {
+        case journey(level: Int, hard: Bool)
+        case daily
+        case midnight(bowl: Int)
+        /// Tutorial levels 1 to 3: Skip instead of pause, "Free practice" hearts, coach card, no helpers.
+        case tutorial(step: Int)
+    }
+
+    var mode: Mode
+    var hearts: Int = 3
+    var maxHearts: Int = 3
+    var noodlesLeft: Int
+    /// nil hides the coin pill (the pictures show none in play).
+    var coins: Int? = nil
+
+    var isTutorial: Bool {
+        if case .tutorial = mode { return true }
+        return false
+    }
+}
+
+enum PlayHelper: String, CaseIterable, Identifiable {
+    case hint, sticks, peek
+
+    var id: String { rawValue }
+    var image: String {
+        switch self {
+        case .hint: return "bulb"
+        case .sticks: return "chopsticks"
+        case .peek: return "peek"
+        }
+    }
+    var title: String { L("play.\(rawValue)") }
+}
+
+struct PlayHelperState: Equatable {
+    var hint: Int
+    var sticks: Int
+    var peek: Int
+    /// The helper that is on right now (chopsticks waiting for a tap, peek showing).
+    var active: PlayHelper? = nil
+
+    func count(_ helper: PlayHelper) -> Int {
+        switch helper {
+        case .hint: return hint
+        case .sticks: return sticks
+        case .peek: return peek
+        }
+    }
+}
+
+/// The play screen around the board: HUD on top, helper bar, the reserved banner strip.
+/// Put it over the board (`ZStack { background; board.padding(layout.boardInsets()); PlayChrome(...) }`);
+/// its empty middle lets touches through to the board.
+struct PlayChrome<Banner: View>: View {
+    private let hud: PlayHUDState
+    private let helpers: PlayHelperState
+    private let udoPose: String?
+    private let hat: String?
+    private let coach: Int?
+    private let chopsticksMode: Bool
+    private let onPause: () -> Void
+    private let onSkip: () -> Void
+    private let onHelper: (PlayHelper) -> Void
+    private let onCancelChopsticks: () -> Void
+    private let onCoins: (() -> Void)?
+    private let banner: Banner
+
+    /// - Parameters:
+    ///   - hud: level, hearts, noodles left, mode.
+    ///   - helpers: counts for Hint, Chopsticks, Peek.
+    ///   - udoPose: draw Udo in the HUD band ("idle", "open", "chew", ...); nil when the board draws him.
+    ///   - coachStep: 1 to 3 shows the tutorial coach card; nil none.
+    ///   - chopsticksMode: shows the "Tap any noodle to lift it out" bar with Cancel.
+    ///   - banner: what fills the reserved strip (BannerSlot in the app, AdBannerPlaceholder in previews).
+    init(
+        hud: PlayHUDState,
+        helpers: PlayHelperState,
+        udoPose: String? = nil,
+        hat: String? = "hat_toque",
+        coachStep: Int? = nil,
+        chopsticksMode: Bool = false,
+        onPause: @escaping () -> Void,
+        onSkip: @escaping () -> Void = {},
+        onHelper: @escaping (PlayHelper) -> Void,
+        onCancelChopsticks: @escaping () -> Void = {},
+        onCoins: (() -> Void)? = nil,
+        @ViewBuilder banner: () -> Banner
+    ) {
+        self.hud = hud
+        self.helpers = helpers
+        self.udoPose = udoPose
+        self.hat = hat
+        self.coach = coachStep
+        self.chopsticksMode = chopsticksMode
+        self.onPause = onPause
+        self.onSkip = onSkip
+        self.onHelper = onHelper
+        self.onCancelChopsticks = onCancelChopsticks
+        self.onCoins = onCoins
+        self.banner = banner()
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let layout = PlayLayout(screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
+            VStack(spacing: 0) {
+                top(layout)
+                    .frame(height: layout.hud)
+                Spacer(minLength: 0)
+                bottom(layout)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+
+    // MARK: Top
+
+    private func top(_ layout: PlayLayout) -> some View {
+        ZStack(alignment: .top) {
+            if let pose = udoPose {
+                UdoView(pose: pose, hat: hat, size: layout.udo)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .allowsHitTesting(false)
+            }
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: layout.isSmall ? 4 : 8) {
+                    if hud.isTutorial {
+                        GlossyButton(L("onb.skip"), color: .plum, size: .small, wide: false, action: onSkip)
+                    } else {
+                        GlossyIconButton(icon: SlurpIcon.pause, color: .plum, size: 46, accessibilityLabel: L("pause.title"), action: onPause)
+                    }
+                    levelChip
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: layout.isSmall ? 6 : 12) {
+                    HStack(spacing: 8) {
+                        if let coins = hud.coins {
+                            CoinPill(coins: coins, onTap: onCoins)
+                        }
+                        HeartsPill(hearts: hud.hearts, maxHearts: hud.maxHearts, practice: hud.isTutorial)
+                    }
+                    .padding(.top, 4)
+                    noodlesLeftChip
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 5)
+        }
+    }
+
+    private var levelChip: some View {
+        LabelChip {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(levelText)
+                    .font(SlurpFont.display(16))
+                    .foregroundStyle(Color.white)
+                if isHard {
+                    Text(L("play.hard"))
+                        .font(SlurpFont.display(12))
+                        .foregroundStyle(SlurpPalette.hardGold)
+                }
+            }
+            .lineLimit(1)
+            .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var isHard: Bool {
+        if case .journey(_, let hard) = hud.mode { return hard }
+        return false
+    }
+
+    private var levelText: String {
+        switch hud.mode {
+        case .journey(let level, _): return L("play.level", ["n": level])
+        case .daily: return L("play.daily")
+        case .midnight(let bowl): return L("play.menu", ["n": bowl])
+        case .tutorial(let step): return L("play.level", ["n": step])
+        }
+    }
+
+    private var noodlesLeftChip: some View {
+        LabelChip {
+            HStack(spacing: 6) {
+                NoodleSquiggle().frame(width: 26, height: 17)
+                Text("\(hud.noodlesLeft)")
+                    .font(SlurpFont.display(16))
+                    .foregroundStyle(Color.white)
+                    .monospacedDigit()
+            }
+            .padding(.leading, -4)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(hud.noodlesLeft) \(hud.noodlesLeft == 1 ? L("menu.one") : L("menu.many"))")
+    }
+
+    // MARK: Bottom
+
+    @ViewBuilder
+    private func bottom(_ layout: PlayLayout) -> some View {
+        if let step = coach {
+            CoachCard(step: step)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
+                .frame(minHeight: layout.helpers + layout.banner, alignment: .bottom)
+        } else {
+            ZStack(alignment: .top) {
+                HStack(spacing: layout.isSmall ? 16 : 20) {
+                    ForEach(PlayHelper.allCases) { helper in
+                        HelperButton(
+                            image: helper.image,
+                            title: helper.title,
+                            count: helpers.count(helper),
+                            active: helpers.active == helper,
+                            compact: layout.isSmall
+                        ) { onHelper(helper) }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, layout.isSmall ? 4 : 9)
+                if chopsticksMode {
+                    chopsticksBar
+                        .padding(.horizontal, 14)
+                        .padding(.top, 6)
+                }
+            }
+            .frame(height: layout.helpers, alignment: .top)
+            banner
+                .frame(maxWidth: .infinity)
+                .frame(height: layout.banner)
+        }
+    }
+
+    private var chopsticksBar: some View {
+        HStack(spacing: 10) {
+            Text(L("play.sticks.on"))
+                .font(SlurpFont.display(16))
+                .foregroundStyle(Color.white)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            GlossyButton(L("play.cancel"), color: .red, size: .small, wide: false, action: onCancelChopsticks)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(SlurpPalette.night)
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SlurpPalette.gold, lineWidth: 3))
+        )
+    }
+}
+
+extension PlayChrome where Banner == AdBannerPlaceholder {
+    /// Chrome with the grey "Ad banner" placeholder in the reserved strip (previews, prototype look).
+    init(
+        hud: PlayHUDState,
+        helpers: PlayHelperState,
+        udoPose: String? = nil,
+        hat: String? = "hat_toque",
+        coachStep: Int? = nil,
+        chopsticksMode: Bool = false,
+        showsBanner: Bool = true,
+        onPause: @escaping () -> Void,
+        onSkip: @escaping () -> Void = {},
+        onHelper: @escaping (PlayHelper) -> Void,
+        onCancelChopsticks: @escaping () -> Void = {},
+        onCoins: (() -> Void)? = nil
+    ) {
+        self.init(
+            hud: hud, helpers: helpers, udoPose: udoPose, hat: hat, coachStep: coachStep,
+            chopsticksMode: chopsticksMode, onPause: onPause, onSkip: onSkip, onHelper: onHelper,
+            onCancelChopsticks: onCancelChopsticks, onCoins: onCoins,
+            banner: { AdBannerPlaceholder(visible: showsBanner) }
+        )
+    }
+}
+
+/// The prototype's grey banner ("Ad  Ad banner"); empty strip when not visible (space reserved from level 1).
+struct AdBannerPlaceholder: View {
+    var visible: Bool = true
+
+    var body: some View {
+        if visible {
+            HStack(spacing: 10) {
+                Text("Ad")
+                    .font(SlurpFont.heavy(12))
+                    .padding(.horizontal, 5)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: 0x55485E), lineWidth: 1.5))
+                Text(L("ad.banner"))
+                    .font(SlurpFont.heavy(14))
+            }
+            .foregroundStyle(Color(hex: 0x55485E))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(hex: 0xE9E4EA))
+            .overlay(alignment: .top) { Rectangle().fill(Color(hex: 0xB9AEBF)).frame(height: 1) }
+        } else {
+            Color.clear
+        }
+    }
+}
+
+/// The gold squiggle in front of "noodles left".
+struct NoodleSquiggle: View {
+    var body: some View {
+        Canvas { context, size in
+            let sx = size.width / 26
+            let sy = size.height / 17
+            var path = Path()
+            path.move(to: CGPoint(x: 3 * sx, y: 12 * sy))
+            path.addCurve(to: CGPoint(x: 13 * sx, y: 8 * sy), control1: CGPoint(x: 6 * sx, y: 1 * sy), control2: CGPoint(x: 11 * sx, y: 2 * sy))
+            path.addCurve(to: CGPoint(x: 23 * sx, y: 5 * sy), control1: CGPoint(x: 15 * sx, y: 14 * sy), control2: CGPoint(x: 20 * sx, y: 15 * sy))
+            context.stroke(path, with: .color(Color(hex: 0x7A3A00)), style: StrokeStyle(lineWidth: 7 * sy, lineCap: .round))
+            context.stroke(path, with: .color(SlurpPalette.gold), style: StrokeStyle(lineWidth: 4.6 * sy, lineCap: .round))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The tutorial card: title, one sentence, three step dots (02_tutorial).
+struct CoachCard: View {
+    let step: Int
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Text(L("onb.\(step).title"))
+                .font(SlurpFont.display(22))
+                .foregroundStyle(SlurpPalette.title)
+            Text(L("onb.\(step).text"))
+                .font(SlurpFont.body(16.5))
+                .foregroundStyle(Color(hex: 0x4D2334))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 7) {
+                ForEach(1...3, id: \.self) { index in
+                    Capsule()
+                        .fill(index <= step ? SlurpPalette.herb : Color(hex: 0xE2C29A))
+                        .frame(width: 26, height: 9)
+                }
+            }
+            .padding(.top, 6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L("onb.step", ["n": step]))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 18)
+        .padding(.top, 13)
+        .padding(.bottom, 15)
+        .background(CreamPlate(radius: 26, edge: 4, lip: 6, top: SlurpPalette.panelTop, bottom: SlurpPalette.panelBottom, shadowRadius: 11, shadowY: 14, shadowOpacity: 0.4))
+        .padding(.bottom, 6)
+    }
+}
+
+/// The place picture behind the play screen; fills the whole screen, safe areas included.
+struct PlayBackdrop: View {
+    let place: SlurpPlace
+
+    var body: some View {
+        Image(place.playBackground)
+            .resizable()
+            .scaledToFill()
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Previews
+
+private struct PlayChromePreview: View {
+    let hud: PlayHUDState
+    var coach: Int? = nil
+    var place: SlurpPlace = .lanternRamen
+    var sticks = false
+
+    var body: some View {
+        ZStack {
+            PlayBackdrop(place: place)
+            PlayChrome(
+                hud: hud,
+                helpers: PlayHelperState(hint: 3, sticks: 1, peek: 2),
+                udoPose: "idle",
+                coachStep: coach,
+                chopsticksMode: sticks,
+                onPause: {},
+                onHelper: { _ in }
+            )
+        }
+    }
+}
+
+#Preview("Play 04") {
+    PlayChromePreview(hud: PlayHUDState(mode: .journey(level: 26, hard: false), noodlesLeft: 15))
+}
+
+#Preview("Tutorial 02") {
+    PlayChromePreview(hud: PlayHUDState(mode: .tutorial(step: 2), noodlesLeft: 3), coach: 2)
+}
+
+#Preview("Hard 28") {
+    PlayChromePreview(hud: PlayHUDState(mode: .journey(level: 140, hard: true), noodlesLeft: 36), place: .phoGarden)
+}
+
+#Preview("Chopsticks, SE") {
+    PlayChromePreview(hud: PlayHUDState(mode: .midnight(bowl: 4), hearts: 1, noodlesLeft: 12, coins: 1240), place: .zeroG, sticks: true)
+}
+
+// MARK: - 02 Tutorial
+
+/// 02_tutorial: the play chrome for levels 1 to 3 with Skip (always there), "Free practice" hearts,
+/// no helpers and no banner, and the coach card at the bottom. Put it over the tutorial board.
+struct TutorialOverlay: View {
+    private let step: Int
+    private let noodlesLeft: Int
+    private let udoPose: String?
+    private let hat: String?
+    private let onSkip: () -> Void
+
+    init(step: Int, noodlesLeft: Int, udoPose: String? = nil, hat: String? = "hat_toque", onSkip: @escaping () -> Void) {
+        self.step = min(3, max(1, step))
+        self.noodlesLeft = noodlesLeft
+        self.udoPose = udoPose
+        self.hat = hat
+        self.onSkip = onSkip
+    }
+
+    var body: some View {
+        PlayChrome(
+            hud: PlayHUDState(mode: .tutorial(step: step), noodlesLeft: noodlesLeft),
+            helpers: PlayHelperState(hint: 0, sticks: 0, peek: 0),
+            udoPose: udoPose,
+            hat: hat,
+            coachStep: step,
+            showsBanner: false,
+            onPause: {},
+            onSkip: onSkip,
+            onHelper: { _ in }
+        )
+    }
+}
+
+/// Udo's hand pointing at the noodle to tap; the board places it (`.position(noodleHead)`).
+struct CoachHand: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var press = false
+
+    init() {}
+
+    var body: some View {
+        Text("\u{1F446}")
+            .font(.system(size: 64))
+            .rotationEffect(.degrees(-20))
+            .offset(x: 18, y: press ? 26 : 34)
+            .scaleEffect(press ? 0.94 : 1)
+            .shadow(color: Color.black.opacity(0.25), radius: 4, x: 0, y: 4)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { press = true }
+            }
+    }
+}
+
+#Preview("02 Tutorial") {
+    ZStack {
+        PlayBackdrop(place: .lanternRamen)
+        TutorialOverlay(step: 2, noodlesLeft: 3, udoPose: "idle") {}
+        CoachHand().position(x: 320, y: 310)
+    }
+}
