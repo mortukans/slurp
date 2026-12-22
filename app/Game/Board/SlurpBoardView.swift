@@ -41,8 +41,13 @@ struct SlurpBoardView: View {
 
             if let scene = model.scene {
                 GeometryReader { proxy in
-                    SpriteView(scene: scene, isPaused: isPaused, options: [.allowsTransparency])
-                        .onAppear { model.place(in: proxy.size) }
+                    // Opaque scene (its background is the kit background): a transparent SKView stayed grey in the simulator.
+                    SpriteView(scene: scene, options: [.ignoresSiblingOrder])
+                        .onAppear {
+                            scene.backgroundColor = theme.uiColor(.background)
+                            scene.isPaused = isPaused
+                            model.place(in: proxy.size)
+                        }
                         .onChange(of: proxy.size) { _, size in model.place(in: size) }
                 }
             } else if model.failedToLoad {
@@ -72,6 +77,7 @@ struct SlurpBoardView: View {
         .task { await model.load(audio: services.audio) }
         .onChange(of: session.revives) { _, _ in model.revive() }
         .onChange(of: isPaused) { _, paused in
+            model.scene?.isPaused = paused
             if !paused { model.scene?.ignoreTouchesBriefly() }
         }
     }

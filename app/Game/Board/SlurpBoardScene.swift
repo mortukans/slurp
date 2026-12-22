@@ -83,7 +83,6 @@ final class SlurpBoardScene: SKScene {
         self.state = resume ?? engine.start(hearts: hearts)
         super.init(size: CGSize(width: 390, height: 560))
         scaleMode = .resizeFill
-        backgroundColor = .clear
         anchorPoint = .zero
         tracks = level.noodles.map { SlurpBoardScene.track(for: $0, w: level.w) }
     }
@@ -94,7 +93,6 @@ final class SlurpBoardScene: SKScene {
     }
 
     override func didMove(to view: SKView) {
-        view.allowsTransparency = true
         view.ignoresSiblingOrder = true
         ignoreTouchesBriefly()
         guard !isBuilt else { return }
