@@ -79,7 +79,8 @@ struct RimItem: Identifiable, Equatable {
     static func standard(selected: String, bought: Set<String>, hasPass: Bool, reachedWorld: Int) -> [RimItem] {
         let auto = RimItem(id: "auto", name: L("album.auto"), state: selected == "auto" ? .inUse : .owned,
                            image: "bowl_\(ScrPlace.rim(reachedWorld))_full")
-        let rest = catalogue.enumerated().map { index, rim -> RimItem in
+        let rest = catalogue.indices.map { index -> RimItem in
+            let rim = catalogue[index]
             let owned = bought.contains(rim.id) || (index < 6 && reachedWorld >= index + 1) || (rim.price < 0 && hasPass)
             let state: BowlSkinState
             if selected == rim.id { state = .inUse }
@@ -105,7 +106,7 @@ struct HatItem: Identifiable, Equatable {
     ]
 
     static func standard(selected: String, bought: Set<String>, hasPass: Bool) -> [HatItem] {
-        catalogue.map { hat in
+        catalogue.map { hat -> HatItem in
             let owned = hat.price == 0 || bought.contains(hat.id) || (hat.price < 0 && hasPass)
             let state: BowlSkinState
             if selected == hat.id { state = .inUse }

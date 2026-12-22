@@ -172,6 +172,7 @@ struct ScrKitchenRoom: View {
 
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
         let w = size.width, h = size.height
+        guard w > 20, h > 20 else { return }
 
         // Wall with soft stripes.
         ctx.fill(Path(CGRect(origin: .zero, size: size)),

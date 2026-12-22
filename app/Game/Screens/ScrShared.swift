@@ -116,7 +116,7 @@ struct ScrPageBackground: View {
                     ],
                     startPoint: .top, endPoint: .bottom
                 )
-                .frame(height: geo.safeAreaInsets.top + 96)
+                .frame(height: 150)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
