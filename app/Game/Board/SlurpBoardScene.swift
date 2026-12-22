@@ -1,6 +1,100 @@
 import SpriteKit
 import UIKit
 
+// MARK: - Board API for the shell (read this first)
+//
+// Make:   let scene = SlurpBoardScene(level: level, world: world, look: try SlurpLook.load(), hearts: 3)
+// Host:   BoardSceneView(scene: scene, isPaused: paused, background: color)   (SlurpBoardView.swift), or any SKView.
+//         The scene fills the board area under Udo; its size follows the view (resizeFill). Set `mouth` after layout.
+//
+// Callbacks, all on the main thread:
+//   onMove(moves)               every tap that did something (slurp, bump, chopsticks lift); `moves` counts this board
+//   onMistake(mistakes, hearts) a bump (when it lands, after the lunge) or a pepper burn
+//   onHearts(hearts)            hearts changed (bump lands, burn, revive)
+//   onNoodlesLeft(left)
+//   onSlurp(count, combo)       noodles that left on one tap; combo step (taps within timing.comboWindow)
+//   onWin(stars)                the bowl is empty: drain, confetti, then timing.winPanelDelay later this fires
+//   onFail(left)                timing.failPanelDelay after the bump that took the last heart (800 ms after a burn)
+//   onHelperUsed(helper)        .hint when a hint shows, .chopsticks when a noodle was really lifted, .peek when peek starts
+//   onSound(name)               names from 09_AUDIO/sounds.json (slurp_short, slurp_long, bonk, ice_crack, topping_pop,
+//                               broth_drop, cloche_lift, burn, hint, win, combo2...combo5)
+//   onHaptic(kind)              .tap .slurp .bump .burn .frozen .win
+//   onUdo(mood)                 open, chew, hurt, happy, worry, idle
+//   onMessage(kind, number)     "frozen" (noodles to go), "covered", "burned"
+// Settings: mouth (scene points), tool, bowlStyle (nil = the world's own rim), reduceMotion, showsGuide, drawsTable.
+// Calls:    showHint() -> Bool, showPeek() -> Bool, setChopsticks(_:), revive(), ignoreTouchesBriefly().
+// Helpers never cost anything inside the scene: count them down in onHelperUsed.
+
+/// Timing from tokens.json "timing", in milliseconds. Defaults are the prototype's numbers.
+struct SlurpTiming: Decodable {
+    var press = 90.0
+    var anticipation = 70.0
+    var slurpMin = 420.0
+    var slurpMax = 660.0
+    var slurpTailLag = 0.1
+    var slurpTotalFactor = 1.26
+    var bumpOut = 95.0
+    var bumpOutPerCell = 26.0
+    var bumpBack = 260.0
+    var toppingFly = 560.0
+    var clocheLift = 620.0
+    var boardIntro = 620.0
+    var noodleIntroEach = 330.0
+    var drain = 850.0
+    var winPanelDelay = 1500.0
+    var failPanelDelay = 620.0
+    var comboWindow = 1600.0
+    var gulp = 260.0
+    var idleRippleEvery = [420.0, 1120.0]
+    var rippleTravel = 900.0
+    var blinkEvery = [1500.0, 5700.0]
+    var blink = 130.0
+    var shake = 260.0
+    var peek = 6000.0
+
+    enum CodingKeys: String, CodingKey {
+        case press, anticipation, slurpMin, slurpMax, slurpTailLag, slurpTotalFactor, bumpOut, bumpOutPerCell, bumpBack
+        case toppingFly, clocheLift, boardIntro, noodleIntroEach, drain, winPanelDelay, failPanelDelay, comboWindow, gulp
+        case idleRippleEvery, rippleTravel, blinkEvery, blink, shake, peek
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        func read(_ key: CodingKeys, _ value: inout Double) {
+            if let found = try? box.decodeIfPresent(Double.self, forKey: key) { value = found }
+        }
+        func read(_ key: CodingKeys, _ value: inout [Double]) {
+            if let found = try? box.decodeIfPresent([Double].self, forKey: key), found.count == 2 { value = found }
+        }
+        read(.press, &press)
+        read(.anticipation, &anticipation)
+        read(.slurpMin, &slurpMin)
+        read(.slurpMax, &slurpMax)
+        read(.slurpTailLag, &slurpTailLag)
+        read(.slurpTotalFactor, &slurpTotalFactor)
+        read(.bumpOut, &bumpOut)
+        read(.bumpOutPerCell, &bumpOutPerCell)
+        read(.bumpBack, &bumpBack)
+        read(.toppingFly, &toppingFly)
+        read(.clocheLift, &clocheLift)
+        read(.boardIntro, &boardIntro)
+        read(.noodleIntroEach, &noodleIntroEach)
+        read(.drain, &drain)
+        read(.winPanelDelay, &winPanelDelay)
+        read(.failPanelDelay, &failPanelDelay)
+        read(.comboWindow, &comboWindow)
+        read(.gulp, &gulp)
+        read(.idleRippleEvery, &idleRippleEvery)
+        read(.rippleTravel, &rippleTravel)
+        read(.blinkEvery, &blinkEvery)
+        read(.blink, &blink)
+        read(.shake, &shake)
+        read(.peek, &peek)
+    }
+}
+
 /// What the scene needs from tokens.json to draw a board.
 struct SlurpLook: Decodable {
     struct Broth: Decodable {
@@ -13,6 +107,16 @@ struct SlurpLook: Decodable {
 
     let noodles: [NoodleDough]
     let broth: [Broth]
+    let timing: SlurpTiming
+
+    enum CodingKeys: String, CodingKey { case noodles, broth, timing }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        noodles = try box.decode([NoodleDough].self, forKey: .noodles)
+        broth = try box.decode([Broth].self, forKey: .broth)
+        timing = (try? box.decodeIfPresent(SlurpTiming.self, forKey: .timing)) ?? SlurpTiming()
+    }
 
     static func load(bundle: Bundle = .main) throws -> SlurpLook {
         guard let url = bundle.url(forResource: "tokens", withExtension: "json") else {
@@ -22,58 +126,136 @@ struct SlurpLook: Decodable {
     }
 }
 
-/// Skeleton of the play board. Working here: layout, tap picking with press preview and slide-off cancel, the rules,
-/// the slurp along the body and through the air, the bump, toppings, lids, ice, pepper, win and lose reports, revive, hint, chopsticks.
-/// Still to build from the prototype: bowl rim, broth and painting (bowl.js, pictures.js), tie knots, badges, guide line, zoom,
-/// particles, combo words, idle ripples, blinking, intro pour, drain. Each spot is marked with "PORT:".
+/// The play board: bowl, noodles, toppings, lids, and every motion of play.js.
 /// Rule number one: `apply` changes the state at once, animation follows. Input never waits.
 final class SlurpBoardScene: SKScene {
     enum Tool { case tap, chopsticks }
+    enum Helper { case hint, chopsticks, peek }
+    enum Buzz { case tap, slurp, bump, burn, frozen, win }
 
-    // MARK: Hooks for the screen around the board
+    // MARK: Hooks (see the list at the top of the file)
 
+    var onMove: ((Int) -> Void)?
+    var onMistake: ((Int, Int) -> Void)?
     var onHearts: ((Int) -> Void)?
     var onNoodlesLeft: ((Int) -> Void)?
-    var onMove: (() -> Void)?
+    var onSlurp: ((Int, Int) -> Void)?
     var onWin: ((Int) -> Void)?
-    var onLose: ((Int) -> Void)?
-    /// Audio event name from 09_AUDIO/sounds.json.
+    var onFail: ((Int) -> Void)?
+    var onHelperUsed: ((Helper) -> Void)?
     var onSound: ((String) -> Void)?
-    /// Small message over the board: "frozen" with a number, "covered".
-    var onMessage: ((String, Int) -> Void)?
-    /// Udo changes face: open, chew, hurt, happy, worry.
+    var onHaptic: ((Buzz) -> Void)?
     var onUdo: ((String) -> Void)?
-    var onToolUsed: ((Tool) -> Void)?
-    /// Where Udo's mouth is, in scene points. The screen sets it after layout.
+    var onMessage: ((String, Int) -> Void)?
+
+    /// Where Udo's mouth is, in scene points (it may be above the scene). The screen sets it after layout.
     var mouth = CGPoint(x: 195, y: 700)
     var tool: Tool = .tap
+    /// The player's rim. nil = the world's own (BowlStyle.auto).
+    var bowlStyle: BowlStyle? {
+        didSet { if isBuilt && bowlStyle != oldValue { bowlKey = ""; rebuild() } }
+    }
+    /// Shorter and fewer animations: no shake, ripple, confetti or breathing; flights are a 200 ms fade, the drain a fade.
+    var reduceMotion = UIAccessibility.isReduceMotionEnabled
+    /// The dotted line while a finger is down (settings "guide").
+    var showsGuide = true
+    /// The table of the place under the bowl. Off when the screen paints its own background behind a clear scene.
+    var drawsTable = true {
+        didSet { if isBuilt && drawsTable != oldValue { rebuild() } }
+    }
 
     // MARK: State
 
     private(set) var state: SlurpState
     let engine: SlurpEngine
-    private let look: SlurpLook
-    private let world: Int
+    let look: SlurpLook
+    let world: Int
+    var timing: SlurpTiming { return look.timing }
+    private(set) var moves = 0
 
-    private var cell: CGFloat = 40
-    private var origin = CGPoint.zero          // scene position of the top left corner of cell 0
-    private var tracks: [NoodleTrack] = []
-    private var isBuilt = false
+    var cell: CGFloat = 40
+    /// Board-local position of the top left corner of cell 0.
+    var origin = CGPoint.zero
+    var rimCells: CGFloat = 0.3
+    var corners: [[CGPoint]] = []
+    var tracks: [NoodleTrack] = []
+    var mids: [CGPoint] = []
+    var ties: [Tie] = []
+    var isBuilt = false
+    var hasEntered = false
 
-    private let bowlLayer = SKNode()
-    private let shadowLayer = SKNode()
-    private let noodleLayer = SKNode()
-    private let toppingLayer = SKNode()
-    private let lidLayer = SKNode()
-    private let flightLayer = SKNode()
-    private var noodleNodes: [Int: SKSpriteNode] = [:]
-    private var shadowNodes: [Int: SKSpriteNode] = [:]
-    private var toppingNodes: [Int: SKSpriteNode] = [:]
-    private var lidNodes: [Int: SKSpriteNode] = [:]
+    struct Tie {
+        let i: Int
+        let j: Int
+        let point: CGPoint
+        let angle: CGFloat
+    }
 
-    private var press: (noodle: Int, end: Int)?
+    struct Press {
+        var noodle: Int
+        var end: Int
+    }
+
+    // Node tree: scene > shaker (shake) > board (zoom, pan) > layers. Particles and steam live in the shaker.
+    let shaker = SKNode()
+    let board = SKNode()
+    var tableNode: SKSpriteNode?
+    var bowlNode: BowlNode?
+    var bowlKey = ""
+    let bowlLayer = SKNode()
+    let shadowLayer = SKNode()
+    let glowLayer = SKNode()
+    let noodleLayer = SKNode()
+    let knotLayer = SKNode()
+    let guideLayer = SKNode()
+    let faceLayer = SKNode()
+    let toppingLayer = SKNode()
+    let lungeLayer = SKNode()
+    let lidLayer = SKNode()
+    let badgeLayer = SKNode()
+    let flightLayer = SKNode()
+    let steamLayer = SKNode()
+    let fxLayer = SKNode()
+    let textLayer = SKNode()
+
+    var noodleNodes: [Int: SKSpriteNode] = [:]
+    var shadowNodes: [Int: SKSpriteNode] = [:]
+    var faceNodes: [Int: [FaceNode]] = [:]
+    var poses: [Int: NoodlePose] = [:]
+    var boxes: [Int: CGRect] = [:]
+    var toppingNodes: [Int: SKNode] = [:]
+    var lidNodes: [Int: SKNode] = [:]
+    var knotNodes: [Int: SKSpriteNode] = [:]
+    var badgeNodes: [Int: SKSpriteNode] = [:]
+    var badgeKeys: [Int: String] = [:]
+    var pressNodes: [SKNode] = []
+    var hintNodes: [SKNode] = []
+    var peekNodes: [SKNode] = []
+
+    var moods: [Int: (mood: NoodlePainter.Mood, until: TimeInterval)] = [:]
+    var lookAt: (point: CGPoint, until: TimeInterval)?
+    /// Noodles on the move (slurp or bump); they cannot be tapped.
+    var live = Set<Int>()
+    var flights = 0
+    var ending = false
+    var finished = false
+    var failSent = false
+    var combo = 0
+    var comboAt: TimeInterval = -100
+    var particleCount = 0
+    var zoom: CGFloat = 1
+    var peekUntil: TimeInterval = 0
+    var hint: SlurpMove?
+    let faces = FaceCache()
+
+    var press: Press?
+    var activeTouches: [ObjectIdentifier: CGPoint] = [:]
+    var pinch: (distance: CGFloat, zoom: CGFloat)?
+    var drag: (start: CGPoint, position: CGPoint)?
     /// Touches are ignored until this moment (system uptime). Same as GUARD in play.js.
-    private var touchesOpenAt: TimeInterval = 0
+    var touchesOpenAt: TimeInterval = 0
+
+    var now: TimeInterval { return ProcessInfo.processInfo.systemUptime }
 
     init(level: SlurpLevel, world: Int, look: SlurpLook, hearts: Int = SlurpEngine.maxHearts, resume: SlurpState? = nil) {
         let engine = SlurpEngine(level: level)
@@ -84,7 +266,10 @@ final class SlurpBoardScene: SKScene {
         super.init(size: CGSize(width: 390, height: 560))
         scaleMode = .resizeFill
         anchorPoint = .zero
-        tracks = level.noodles.map { SlurpBoardScene.track(for: $0, w: level.w) }
+        corners = level.noodles.map { SlurpBoardScene.corners(for: $0, w: level.w) }
+        tracks = corners.map { NoodleTrack(corners: $0) }
+        mids = tracks.map { $0.point(at: $0.length * 0.5) }
+        ties = SlurpBoardScene.ties(engine)
     }
 
     @available(*, unavailable)
@@ -94,15 +279,27 @@ final class SlurpBoardScene: SKScene {
 
     override func didMove(to view: SKView) {
         view.ignoresSiblingOrder = true
+        view.isMultipleTouchEnabled = true
         ignoreTouchesBriefly()
         guard !isBuilt else { return }
         isBuilt = true
-        let layers: [SKNode] = [bowlLayer, shadowLayer, noodleLayer, toppingLayer, lidLayer, flightLayer]
+        addChild(shaker)
+        shaker.addChild(board)
+        let layers: [SKNode] = [bowlLayer, shadowLayer, glowLayer, noodleLayer, knotLayer, guideLayer, faceLayer,
+                                toppingLayer, lungeLayer, lidLayer, badgeLayer, flightLayer]
         for (index, layer) in layers.enumerated() {
             layer.zPosition = CGFloat(index * 100)
-            addChild(layer)
+            board.addChild(layer)
         }
+        steamLayer.zPosition = 1500
+        fxLayer.zPosition = 1600
+        textLayer.zPosition = 1700
+        shaker.addChild(steamLayer)
+        shaker.addChild(fxLayer)
+        addChild(textLayer)
         rebuild()
+        startRipples()
+        playIntro()
     }
 
     override func didChangeSize(_ oldSize: CGSize) {
@@ -112,20 +309,26 @@ final class SlurpBoardScene: SKScene {
 
     // MARK: Coordinates. Cells have y down as in the engine, SpriteKit has y up.
 
-    private func scenePoint(_ p: CGPoint) -> CGPoint {
+    /// Cell point to a point in `board`.
+    func scenePoint(_ p: CGPoint) -> CGPoint {
         return CGPoint(x: origin.x + p.x * cell, y: origin.y - p.y * cell)
     }
 
-    private func cellPoint(_ p: CGPoint) -> CGPoint {
+    func cellPoint(_ p: CGPoint) -> CGPoint {
         return CGPoint(x: (p.x - origin.x) / cell, y: (origin.y - p.y) / cell)
     }
 
-    private static func center(_ cell: Int, _ w: Int) -> CGPoint {
+    /// Cell point to a point in the shaker (for particles).
+    func fxPoint(_ p: CGPoint) -> CGPoint {
+        return shaker.convert(scenePoint(p), from: board)
+    }
+
+    static func center(_ cell: Int, _ w: Int) -> CGPoint {
         return CGPoint(x: CGFloat(cell % w) + 0.5, y: CGFloat(cell / w) + 0.5)
     }
 
-    /// Tail first. The face end leans 0.13 cell towards the way out, the tail sticks out 0.10.
-    private static func track(for noodle: SlurpNoodle, w: Int) -> NoodleTrack {
+    /// Tail first. The face end leans 0.13 cell towards the way out, the tail sticks out 0.10 (prepare() in play.js).
+    static func corners(for noodle: SlurpNoodle, w: Int) -> [CGPoint] {
         var p = noodle.path.map { center($0, w) }
         p.reverse()
         let head = p[p.count - 1]
@@ -133,75 +336,134 @@ final class SlurpBoardScene: SKScene {
         if let second = noodle.dir2 {
             let tail = p[0]
             p.insert(CGPoint(x: tail.x + CGFloat(second.dx) * 0.13, y: tail.y + CGFloat(second.dy) * 0.13), at: 0)
-        } else {
+        } else if p.count > 1 {
             let a = p[0], b = p[1]
             p[0] = CGPoint(x: a.x + (a.x - b.x) * 0.10, y: a.y + (a.y - b.y) * 0.10)
         }
-        return NoodleTrack(corners: p)
+        return p
+    }
+
+    /// Where the chive knot of two tied noodles sits: a shared cell edge, away from the heads.
+    static func ties(_ engine: SlurpEngine) -> [Tie] {
+        let level = engine.level
+        let w = level.w
+        var out: [Tie] = []
+        for i in 0..<engine.n {
+            let j = engine.partner[i]
+            guard j > i else { continue }
+            var best: (head: Int, x: CGFloat, y: CGFloat, a: CGFloat)?
+            for a in level.noodles[i].path {
+                for z in level.noodles[j].path {
+                    let dx = z % w - a % w
+                    let dy = z / w - a / w
+                    guard abs(dx) + abs(dy) == 1 else { continue }
+                    let head = a == level.noodles[i].path[0] || z == level.noodles[j].path[0] ? 1 : 0
+                    let v = (head: head, x: CGFloat(a % w) + 0.5 + CGFloat(dx) / 2, y: CGFloat(a / w) + 0.5 + CGFloat(dy) / 2,
+                             a: atan2(CGFloat(dy), CGFloat(dx)))
+                    if best == nil || v.head < best!.head { best = v }
+                }
+            }
+            if let b = best { out.append(Tie(i: i, j: j, point: CGPoint(x: b.x, y: b.y), angle: b.a)) }
+        }
+        return out
     }
 
     // MARK: Building
 
-    private func rebuild() {
+    func rebuild() {
+        guard size.width > 20, size.height > 20 else { return }
+        let bowlBoard = BowlBoard(level: engine.level)
         let rim: CGFloat = size.height < 480 ? 11.5 : 13.5
-        let w = CGFloat(engine.w)
-        let h = CGFloat(engine.h)
-        cell = min((size.width - 14 - rim * 2) / w, (size.height - rim * 2.5) / h, 66)
-        guard cell > 4 else { return }
-        origin = CGPoint(x: (size.width - w * cell) / 2, y: size.height - (size.height - h * cell) / 2)
+        let fit = BowlPainter.fit(board: bowlBoard, in: CGRect(origin: .zero, size: size), rimWidth: rim)
+        guard fit.cellSize > 4 else { return }
+        cell = fit.cellSize
+        origin = CGPoint(x: fit.origin.x, y: size.height - fit.origin.y)
+        rimCells = rim / cell
 
-        for layer in [bowlLayer, shadowLayer, noodleLayer, toppingLayer, lidLayer, flightLayer] { layer.removeAllChildren() }
+        // A rebuild drops everything in flight.
+        for layer in [shadowLayer, glowLayer, noodleLayer, knotLayer, guideLayer, faceLayer, toppingLayer, lungeLayer,
+                      lidLayer, badgeLayer, flightLayer, steamLayer, fxLayer, textLayer] {
+            layer.removeAllChildren()
+            layer.removeAllActions()
+        }
         noodleNodes = [:]
         shadowNodes = [:]
+        faceNodes = [:]
+        poses = [:]
+        boxes = [:]
         toppingNodes = [:]
         lidNodes = [:]
+        knotNodes = [:]
+        badgeNodes = [:]
+        badgeKeys = [:]
+        pressNodes = []
+        hintNodes = []
+        peekNodes = []
+        press = nil
+        hint = nil
+        live.removeAll()
+        flights = 0
+        particleCount = 0
+        zoom = 1
+        board.setScale(1)
+        board.position = .zero
+        shaker.position = .zero
+        shaker.setScale(1)
+        shaker.alpha = 1
 
-        buildBowlPlaceholder(rim: rim)
+        let scale = view?.contentScaleFactor ?? 2
+        let style = bowlStyle ?? BowlStyle.auto(world: world)
+        let key = "\(cell)|\(rim)|\(style.id)|\(scale)"
+        if key != bowlKey || bowlNode == nil {
+            bowlNode?.removeFromParent()
+            let images = BowlPainter.render(board: bowlBoard, cellSize: cell, rimWidth: rim, style: style, world: world,
+                                            painting: engine.level.picture, scale: scale)
+            let node = BowlNode(images: images)
+            bowlLayer.addChild(node)
+            bowlNode = node
+            bowlKey = key
+            faces.clear()
+        }
+        bowlNode?.position = origin
+        if state.status == .won {
+            bowlNode?.showEmpty(shine: !reduceMotion)
+        }
+        buildTable()
+
         for i in 0..<engine.n where state.alive[i] == 1 && !engine.isCovered(state, i) { addNoodle(i) }
-        for (t, topping) in engine.level.toppings.enumerated() where state.top[t] == 1 {
-            let node = sprite(topping.kind, over: topping.cells, scale: topping.cells.count > 1 ? 1.02 : 1.08)
-            toppingNodes[t] = node
-            toppingLayer.addChild(node)
-        }
-        for (k, cloche) in engine.level.cloches.enumerated() where state.lid[k] == 1 {
-            // PORT: the drawn silver tray under the lid sprite, lids() in play.js.
-            let node = sprite("cloche", over: cloche.cells, scale: 1.10)
-            lidNodes[k] = node
-            lidLayer.addChild(node)
-        }
+        for (t, _) in engine.level.toppings.enumerated() where state.top[t] == 1 { addTopping(t) }
+        for (k, _) in engine.level.cloches.enumerated() where state.lid[k] == 1 { addLid(k) }
+        refreshKnots()
+        refreshBadges()
+        if state.status != .won { startSteam() }
+        if ending && flights == 0 { finish() }
     }
 
-    /// PORT: replace with BowlPainter, a port of bowl.js: outline() gives the smooth rim, build() paints rim, band, broth and picture.
-    private func buildBowlPlaceholder(rim: CGFloat) {
-        let rect = CGRect(x: origin.x, y: origin.y - CGFloat(engine.h) * cell,
-                          width: CGFloat(engine.w) * cell, height: CGFloat(engine.h) * cell)
-        let node = SKShapeNode(rect: rect.insetBy(dx: -rim / 2, dy: -rim / 2), cornerRadius: cell * 1.4)
-        let broth = look.broth.first { $0.world == world } ?? look.broth[0]
-        node.fillColor = SKColor(cgColor: RGB.color(broth.mid))
-        node.strokeColor = SKColor(cgColor: RGB.color("#E02F25"))
-        node.lineWidth = rim
-        bowlLayer.addChild(node)
+    private func buildTable() {
+        tableNode?.removeFromParent()
+        tableNode = nil
+        guard drawsTable else { return }
+        let image = BoardArt.table(world: world, size: size)
+        let node = SKSpriteNode(texture: SKTexture(image: image), size: size)
+        node.anchorPoint = .zero
+        node.zPosition = -100
+        addChild(node)
+        tableNode = node
     }
 
-    private func sprite(_ name: String, over cells: [Int], scale: CGFloat) -> SKSpriteNode {
-        let a = SlurpBoardScene.center(cells[0], engine.w)
-        let z = SlurpBoardScene.center(cells[cells.count - 1], engine.w)
-        let node = SKSpriteNode(imageNamed: name)
-        let side = (min(z.x - a.x, z.y - a.y) + 1) * cell * scale
-        node.size = CGSize(width: side, height: side)
-        node.position = scenePoint(CGPoint(x: (a.x + z.x) / 2, y: (a.y + z.y) / 2))
-        return node
-    }
-
-    private func dough(_ i: Int) -> NoodleDough {
+    func dough(_ i: Int) -> NoodleDough {
         let noodle = engine.level.noodles[i]
-        let plain = look.noodles[noodle.color]
+        let plain = look.noodles[noodle.color % look.noodles.count]
         if engine.isFrozen(state, i) { return plain.iced }
         if noodle.hot != nil && state.cool[i] == 0 { return .pepper }
         return plain
     }
 
-    private func pose(_ i: Int, thin: CGFloat = 1) -> NoodlePose {
+    var oil: String {
+        return (look.broth.first { $0.world == world } ?? look.broth[0]).oil
+    }
+
+    func pose(_ i: Int, thin: CGFloat = 1) -> NoodlePose {
         var options = NoodlePose.Options()
         options.thin = thin
         options.tapersTail = !engine.level.noodles[i].isTwoHeaded
@@ -209,55 +471,28 @@ final class SlurpBoardScene: SKScene {
         return NoodlePose(track: tracks[i], from: 0, to: tracks[i].length, options: options)
     }
 
-    /// Each resting noodle is painted once into its own texture, and again only when it thaws or cools.
-    private func addNoodle(_ i: Int) {
-        noodleNodes[i]?.removeFromParent()
-        shadowNodes[i]?.removeFromParent()
-        let p = pose(i)
-        let shadow = paint(around: p) { NoodlePainter.shadow($0, p) }
-        let body = paint(around: p) { [self] context in paintNoodle(context, i, p, mood: restingMood(i)) }
-        shadowLayer.addChild(shadow)
-        noodleLayer.addChild(body)
-        shadowNodes[i] = shadow
-        noodleNodes[i] = body
-    }
-
-    private func restingMood(_ i: Int) -> NoodlePainter.Mood {
-        if engine.isFrozen(state, i) { return .sleep }
-        if engine.level.noodles[i].hot != nil && state.cool[i] == 0 { return .sweat }
-        return .idle
-    }
-
-    /// PORT: put faces on their own small nodes with cached textures, so blinking and looking cost nothing (headImg() in play.js).
-    private func paintNoodle(_ c: CGContext, _ i: Int, _ p: NoodlePose, mood: NoodlePainter.Mood) {
+    /// Body with its pepper glow or ice shell. No face: faces are their own nodes.
+    func paintBody(_ c: CGContext, _ i: Int, _ p: NoodlePose, _ d: NoodleDough) {
         let noodle = engine.level.noodles[i]
-        let d = dough(i)
-        let oil = (look.broth.first { $0.world == world } ?? look.broth[0]).oil
+        if d == .pepper { NoodlePainter.hotGlow(c, p) }
         NoodlePainter.body(c, p, dough: d, colorIndex: noodle.color, broth: oil, isTwoHeaded: noodle.isTwoHeaded)
-        let isDark = noodle.color == 3 && d == look.noodles[3]
-        face(c, at: p.points[p.count - 1], noodle.dir, d, mood, isDark)
-        if let second = noodle.dir2 { face(c, at: p.points[0], second, d, mood, isDark) }
+        if d.name.hasSuffix("-ice") { NoodlePainter.iceShell(c, p) }
     }
 
-    private func face(_ c: CGContext, at p: CGPoint, _ dir: SlurpDirection, _ d: NoodleDough, _ mood: NoodlePainter.Mood, _ isDark: Bool) {
-        c.saveGState()
-        c.translateBy(x: p.x, y: p.y)
-        NoodlePainter.head(c, dir: CGVector(dx: dir.dx, dy: dir.dy), dough: d, mood: mood, isDark: isDark)
-        c.restoreGState()
-    }
-
-    /// Paints in cell units and returns a sprite that sits in the right place.
-    private func paint(around p: NoodlePose, _ draw: (CGContext) -> Void) -> SKSpriteNode {
+    func box(of p: NoodlePose, margin: CGFloat = 0.75) -> CGRect {
         let xs = p.points.map(\.x)
         let ys = p.points.map(\.y)
-        let margin: CGFloat = 0.75
-        let box = CGRect(x: (xs.min() ?? 0) - margin, y: (ys.min() ?? 0) - margin,
-                         width: (xs.max() ?? 0) - (xs.min() ?? 0) + margin * 2,
-                         height: (ys.max() ?? 0) - (ys.min() ?? 0) + margin * 2)
+        let x0 = (xs.min() ?? 0) - margin, y0 = (ys.min() ?? 0) - margin
+        return CGRect(x: x0, y: y0, width: (xs.max() ?? 0) + margin - x0, height: (ys.max() ?? 0) + margin - y0)
+    }
+
+    /// Paints in cell units (y down) and returns a sprite that sits on `box`.
+    func paint(_ box: CGRect, _ draw: (CGContext) -> Void) -> SKSpriteNode {
         let pixels = CGSize(width: box.width * cell, height: box.height * cell)
+        let cellSize = cell
         let image = UIGraphicsImageRenderer(size: pixels).image { renderer in
             let c = renderer.cgContext
-            c.scaleBy(x: cell, y: cell)
+            c.scaleBy(x: cellSize, y: cellSize)
             c.translateBy(x: -box.minX, y: -box.minY)
             draw(c)
         }
@@ -266,325 +501,429 @@ final class SlurpBoardScene: SKScene {
         return node
     }
 
+    /// Each resting noodle is painted once into its own texture, and again only when it thaws or cools.
+    func addNoodle(_ i: Int) {
+        removeNoodle(i)
+        let p = pose(i)
+        let b = box(of: p)
+        let d = dough(i)
+        let shadow = paint(b) { NoodlePainter.shadow($0, p) }
+        let body = paint(b) { [self] c in paintBody(c, i, p, d) }
+        shadowLayer.addChild(shadow)
+        noodleLayer.addChild(body)
+        shadowNodes[i] = shadow
+        noodleNodes[i] = body
+        poses[i] = p
+        boxes[i] = b
+
+        let noodle = engine.level.noodles[i]
+        var list: [FaceNode] = []
+        var ends: [CGPoint] = [p.points[p.count - 1]]
+        if noodle.isTwoHeaded { ends.append(p.points[0]) }
+        for point in ends {
+            let face = FaceNode()
+            face.position = scenePoint(point)
+            faceLayer.addChild(face)
+            list.append(face)
+        }
+        faceNodes[i] = list
+        refreshFace(i)
+        startBlinking(i)
+    }
+
+    func removeNoodle(_ i: Int) {
+        noodleNodes.removeValue(forKey: i)?.removeFromParent()
+        shadowNodes.removeValue(forKey: i)?.removeFromParent()
+        for face in faceNodes.removeValue(forKey: i) ?? [] { face.removeFromParent() }
+    }
+
+    // MARK: Faces
+
+    func mood(_ i: Int) -> NoodlePainter.Mood {
+        if let m = moods[i], m.until > now { return m.mood }
+        if engine.isFrozen(state, i) { return .sleep }
+        if engine.level.noodles[i].hot != nil && state.cool[i] == 0 { return .sweat }
+        if let p = press, p.noodle == i || engine.activePartner(state, p.noodle) == i { return .open }
+        return .idle
+    }
+
+    func faceTexture(_ i: Int, mood: NoodlePainter.Mood, dir: CGVector, lookY: CGFloat = 0) -> SKTexture {
+        let noodle = engine.level.noodles[i]
+        let d = dough(i)
+        let isDark = noodle.color == 3 && d == look.noodles[3]
+        return faces.texture(dough: d, isDark: isDark, mood: mood, dir: dir, look: lookY, cell: cell)
+    }
+
+    func faceTexture(dough d: NoodleDough, color: Int, mood: NoodlePainter.Mood, dir: CGVector) -> SKTexture {
+        let isDark = color == 3 && d == look.noodles[3]
+        return faces.texture(dough: d, isDark: isDark, mood: mood, dir: dir, look: 0, cell: cell)
+    }
+
+    func refreshFace(_ i: Int, blink: Bool = false) {
+        guard let list = faceNodes[i], let p = poses[i] else { return }
+        let noodle = engine.level.noodles[i]
+        var m = mood(i)
+        if blink && m == .idle { m = .blink }
+        let pressed = press.map { $0.noodle == i || engine.activePartner(state, $0.noodle) == i } ?? false
+        for (k, face) in list.enumerated() {
+            let dir = k == 0 ? noodle.dir : (noodle.dir2 ?? noodle.dir)
+            var lookY: CGFloat = 0
+            if k == 0, let target = lookAt, target.until > now {
+                let head = p.points[p.count - 1]
+                let dx = target.point.x - head.x, dy = target.point.y - head.y
+                let distance = max(0.001, hypot(dx, dy))
+                let lateral = dy / distance
+                lookY = lateral > 0.4 ? 1 : (lateral < -0.4 ? -1 : 0)
+            }
+            face.sprite.texture = faceTexture(i, mood: m, dir: CGVector(dx: dir.dx, dy: dir.dy), lookY: lookY)
+            face.sprite.size = CGSize(width: FaceCache.side * cell, height: FaceCache.side * cell)
+            face.sprite.setScale(pressed ? 1.13 : 1)
+        }
+    }
+
+    func setMood(_ i: Int, _ m: NoodlePainter.Mood, for seconds: TimeInterval) {
+        moods[i] = (m, now + seconds)
+        refreshFace(i)
+        run(.sequence([.wait(forDuration: seconds + 0.01), .run { [weak self] in self?.refreshFace(i) }]))
+    }
+
+    /// Blink every 1.5 to 5.7 s (each noodle its own rhythm), 130 ms; and a slow breath of 3% on the face.
+    private func startBlinking(_ i: Int) {
+        guard let list = faceNodes[i], let first = list.first else { return }
+        let range = timing.blinkEvery[1] - timing.blinkEvery[0]
+        let every = (timing.blinkEvery[0] + Double((i * 7919) % max(1, Int(range)))) / 1000
+        let blink = SKAction.sequence([
+            .wait(forDuration: every - timing.blink / 1000),
+            .run { [weak self] in self?.refreshFace(i, blink: true) },
+            .wait(forDuration: timing.blink / 1000),
+            .run { [weak self] in self?.refreshFace(i) }
+        ])
+        first.run(.sequence([.wait(forDuration: Double((i * 37) % 100) / 100 * every), .repeatForever(blink)]), withKey: "blink")
+        guard !reduceMotion else { return }
+        for face in list {
+            let up = SKAction.scale(to: 1.03, duration: 1.32)
+            up.timingMode = .easeInEaseOut
+            let down = SKAction.scale(to: 0.97, duration: 1.32)
+            down.timingMode = .easeInEaseOut
+            face.run(.sequence([.wait(forDuration: Double((i * 37) % 100) / 100 * 2.64), .repeatForever(.sequence([up, down]))]),
+                     withKey: "breath")
+        }
+    }
+
+    // MARK: Toppings, lids, knots, badges
+
+    func rect(of cells: [Int]) -> CGRect {
+        let w = engine.w
+        let a = cells[0], z = cells[cells.count - 1]
+        let x0 = a % w, y0 = a / w
+        return CGRect(x: CGFloat(x0), y: CGFloat(y0), width: CGFloat(z % w - x0 + 1), height: CGFloat(z / w - y0 + 1))
+    }
+
+    func addTopping(_ t: Int) {
+        let topping = engine.level.toppings[t]
+        let r = rect(of: topping.cells)
+        let side = r.width * (r.width > 1 ? 1.02 : 1.08) * cell
+        let node = SKNode()
+        node.position = scenePoint(CGPoint(x: r.midX, y: r.midY))
+        let shadow = SKSpriteNode(texture: BoardArt.softEllipse, size: CGSize(width: side * 0.88, height: side * 0.84))
+        shadow.position = CGPoint(x: 0.06 * cell, y: -0.15 * cell)
+        shadow.color = SKColor(red: 20 / 255, green: 4 / 255, blue: 10 / 255, alpha: 1)
+        shadow.colorBlendFactor = 1
+        shadow.alpha = 0.34
+        shadow.name = "shadow"
+        node.addChild(shadow)
+        let sprite = SKSpriteNode(imageNamed: topping.kind)
+        sprite.size = CGSize(width: side, height: side)
+        sprite.zPosition = 1
+        sprite.name = "sprite"
+        node.addChild(sprite)
+        toppingLayer.addChild(node)
+        toppingNodes[t] = node
+    }
+
+    func addLid(_ k: Int) {
+        let r = rect(of: engine.level.cloches[k].cells)
+        let node = SKNode()
+        node.position = scenePoint(CGPoint(x: r.midX, y: r.midY))
+        let shadow = SKSpriteNode(texture: BoardArt.roundedShadow(width: r.width, height: r.height, cell: cell))
+        shadow.position = CGPoint(x: 0.06 * cell, y: -0.18 * cell)
+        shadow.name = "shadow"
+        node.addChild(shadow)
+        let tray = SKSpriteNode(texture: BoardArt.lidTray(width: r.width, height: r.height, cell: cell))
+        tray.zPosition = 1
+        tray.name = "tray"
+        node.addChild(tray)
+        let lid = SKSpriteNode(imageNamed: "cloche")
+        let side = min(r.width, r.height) * 1.10 * cell
+        lid.size = CGSize(width: side, height: side)
+        lid.zPosition = 2
+        tray.addChild(lid)
+        lidLayer.addChild(node)
+        lidNodes[k] = node
+    }
+
+    func tieIsOn(_ t: Tie) -> Bool {
+        return state.alive[t.i] == 1 && state.alive[t.j] == 1 && state.loose[t.i] == 0 && state.loose[t.j] == 0
+            && !live.contains(t.i) && !live.contains(t.j)
+            && !engine.isCovered(state, t.i) && !engine.isCovered(state, t.j)
+    }
+
+    func refreshKnots() {
+        for (k, t) in ties.enumerated() {
+            if tieIsOn(t) {
+                guard knotNodes[k] == nil else { continue }
+                let node = SKSpriteNode(texture: BoardArt.knot(cell: cell))
+                node.position = scenePoint(t.point)
+                node.zRotation = -t.angle
+                knotLayer.addChild(node)
+                knotNodes[k] = node
+            } else {
+                knotNodes.removeValue(forKey: k)?.removeFromParent()
+            }
+        }
+    }
+
+    /// Ice and pepper counters on the middle of the noodle.
+    func refreshBadges(pop: Bool = false) {
+        for i in 0..<engine.n {
+            let noodle = engine.level.noodles[i]
+            var key: String?
+            var kind = "ice"
+            var value = 0
+            if state.alive[i] == 1 && !live.contains(i) && !engine.isCovered(state, i) {
+                if let ice = noodle.ice, state.out < ice {
+                    value = ice - state.out
+                    key = "ice\(value)"
+                } else if let hot = noodle.hot, state.cool[i] == 0 {
+                    kind = "hot"
+                    value = hot - state.out
+                    key = "hot\(value)"
+                }
+            }
+            guard let found = key else {
+                badgeNodes.removeValue(forKey: i)?.removeFromParent()
+                badgeKeys.removeValue(forKey: i)
+                continue
+            }
+            guard badgeKeys[i] != found else { continue }
+            badgeNodes.removeValue(forKey: i)?.removeFromParent()
+            let scale = max(0.95, 27 / cell)
+            let art = BoardArt.badge(text: "\(value)", hot: kind == "hot", unit: cell * scale)
+            let node = SKSpriteNode(texture: SKTexture(image: art.image))
+            node.anchorPoint = art.anchor
+            node.position = scenePoint(mids[i])
+            badgeLayer.addChild(node)
+            badgeNodes[i] = node
+            badgeKeys[i] = found
+            if pop && !reduceMotion {
+                node.run(.sequence([.scale(to: 1.28, duration: 0.13), .scale(to: 1, duration: 0.13)]))
+            }
+            if kind == "hot" && value <= 2 && !reduceMotion {
+                let a = SKAction.scale(to: 1.10, duration: 0.14)
+                let b = SKAction.scale(to: 0.92, duration: 0.14)
+                node.run(.repeatForever(.sequence([a, b])), withKey: "pulse")
+            }
+        }
+    }
+
     // MARK: Touch
 
     /// 300 ms after a board opens or a panel closes, so the second half of a double tap on Next or Got it never hits a noodle.
     func ignoreTouchesBriefly() {
-        touchesOpenAt = ProcessInfo.processInfo.systemUptime + 0.3
+        touchesOpenAt = now + 0.3
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard state.status == .play, ProcessInfo.processInfo.systemUptime >= touchesOpenAt, let touch = touches.first else { return }
-        // PORT: two fingers zoom from 1x to 2.4x, one finger pans when zoomed (zoomAt() and clampView() in play.js).
-        setPress(pick(touch.location(in: self)))
+        guard state.status == .play, !finished, now >= touchesOpenAt else { return }
+        for touch in touches { activeTouches[ObjectIdentifier(touch)] = touch.location(in: self) }
+        if activeTouches.count >= 2 {
+            setPress(nil)
+            drag = nil
+            let points = Array(activeTouches.values.prefix(2))
+            pinch = (max(1, hypot(points[0].x - points[1].x, points[0].y - points[1].y)), zoom)
+            return
+        }
+        guard let touch = touches.first else { return }
+        setPress(pick(touch.location(in: board)))
+        drag = (touch.location(in: self), board.position)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let current = press, let touch = touches.first else { return }
-        let found = pick(touch.location(in: self))
-        if found?.noodle == current.noodle { press = found } else { setPress(nil) }     // slide off to cancel, no cost
+        for touch in touches where activeTouches[ObjectIdentifier(touch)] != nil {
+            activeTouches[ObjectIdentifier(touch)] = touch.location(in: self)
+        }
+        if let p = pinch, activeTouches.count >= 2 {
+            let points = Array(activeTouches.values.prefix(2))
+            let distance = hypot(points[0].x - points[1].x, points[0].y - points[1].y)
+            let mid = CGPoint(x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2)
+            zoomBoard(at: mid, to: p.zoom * distance / p.distance)
+            return
+        }
+        guard let touch = touches.first else { return }
+        let location = touch.location(in: self)
+        if zoom > 1, let d = drag, hypot(location.x - d.start.x, location.y - d.start.y) > 12 {
+            setPress(nil)
+            board.position = CGPoint(x: d.position.x + location.x - d.start.x, y: d.position.y + location.y - d.start.y)
+            clampView()
+            return
+        }
+        guard let current = press else { return }
+        let found = pick(touch.location(in: board))
+        if let f = found, f.noodle == current.noodle {
+            press?.end = f.end
+        } else {
+            setPress(nil)     // slide off to cancel, no cost
+        }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches { activeTouches.removeValue(forKey: ObjectIdentifier(touch)) }
+        if activeTouches.count < 2 { pinch = nil }
+        if activeTouches.isEmpty { drag = nil }
         guard let current = press else { return }
         setPress(nil)
         act(current.noodle, end: current.end)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        activeTouches.removeAll()
+        pinch = nil
+        drag = nil
         setPress(nil)
-    }
-
-    /// The nearest noodle within 0.72 cells, a little more when cells are small. Same numbers as pick() in play.js.
-    private func pick(_ point: CGPoint) -> (noodle: Int, end: Int)? {
-        let q = cellPoint(point)
-        let w = engine.w
-        var best = -1
-        var bestEnd = 0
-        var distance = 0.72 + max(0, (34 - cell) / 60)
-        for i in 0..<engine.n where state.alive[i] == 1 {
-            let path = engine.level.noodles[i].path
-            for k in 0..<path.count {
-                let p = SlurpBoardScene.center(path[k], w)
-                var d = max(abs(q.x - p.x), abs(q.y - p.y))
-                if k == 0 { d -= 0.06 }
-                if k < path.count - 1 {
-                    let next = SlurpBoardScene.center(path[k + 1], w)
-                    d = min(d, max(abs(q.x - (p.x + next.x) / 2), abs(q.y - (p.y + next.y) / 2)))
-                }
-                if d < distance {
-                    distance = d
-                    best = i
-                    bestEnd = engine.level.noodles[i].isTwoHeaded && k * 2 >= path.count ? 1 : 0
-                }
-            }
-        }
-        return best < 0 ? nil : (best, bestEnd)
-    }
-
-    private func setPress(_ new: (noodle: Int, end: Int)?) {
-        if let old = press, let node = noodleNodes[old.noodle] {
-            node.removeAction(forKey: "press")
-            node.zPosition = 0
-            node.run(.scale(to: 1, duration: 0.09))
-        }
-        press = new
-        guard let now = new, let node = noodleNodes[now.noodle] else { return }
-        // PORT: white outline, body at 113% width, open mouth and the dotted guide line (frame() and guide() in play.js).
-        node.zPosition = 10
-        let grow = SKAction.scale(to: 1.06, duration: 0.09)
-        grow.timingMode = .easeOut
-        node.run(grow, withKey: "press")
-    }
-
-    // MARK: From rules to motion
-
-    func act(_ i: Int, end: Int = 0) {
-        guard state.status == .play else { return }
-        let usedTool = tool
-        let result = usedTool == .chopsticks ? engine.pluck(state, i) : engine.tap(state, i, end: end)
-        if usedTool == .chopsticks {
-            guard !result.events.isEmpty else {
-                onMessage?("covered", 0)
-                return
-            }
-            tool = .tap
-            onToolUsed?(usedTool)
-        }
-        let before = state
-        state = result.state
-        if state.out != before.out || state.mistakes != before.mistakes { onMove?() }
-        play(result.events)
-        onNoodlesLeft?(state.left)
-        if state.hearts != before.hearts { onHearts?(state.hearts) }
-    }
-
-    private func play(_ events: [SlurpEvent]) {
-        for event in events {
-            switch event {
-            case .covered:
-                onSound?("ice_crack")
-                onMessage?("covered", 0)
-            case .frozen(let noodle, let left):
-                onSound?("ice_crack")
-                onMessage?("frozen", left)
-                shake(noodleNodes[noodle])
-            case .bonk(_, let who, let end, let blocker):
-                bump(who, end: end, blocker: blocker)
-            case .slurp(let noodle, let end, let with):
-                fly(noodle, end: end, delay: with == nil ? 0 : 0.06, plucked: false)
-            case .pluck(let noodle):
-                fly(noodle, end: 0, delay: 0, plucked: true)
-            case .pop(let topping):
-                popTopping(topping)
-            case .lift(let cloche):
-                liftLid(cloche)
-            case .thaw(let noodle):
-                onSound?("ice_crack")
-                addNoodle(noodle)
-            case .burn(let noodle):
-                onSound?("burn")
-                onUdo?("hurt")
-                addNoodle(noodle)
-                shake(noodleNodes[noodle])
-            case .won:
-                onUdo?("happy")
-                let stars = SlurpEngine.stars(for: state)
-                // PORT: drain 850 ms from the middle, painting, 54 noodle confetti. The panel comes 1500 ms after the last slurp.
-                run(.sequence([.wait(forDuration: 1.5), .run { [weak self] in self?.onWin?(stars) }]))
-            case .lost:
-                onUdo?("worry")
-                let left = state.left
-                run(.sequence([.wait(forDuration: 0.62), .run { [weak self] in self?.onLose?(left) }]))
-            }
-        }
-    }
-
-    /// 70 ms of getting ready, then along its own body, over the rim and through the air into Udo's mouth.
-    /// Position = t^1.75. The tail starts at 10% of the time, so the noodle stretches and gets thinner.
-    private func fly(_ i: Int, end: Int, delay: TimeInterval, plucked: Bool) {
-        let noodle = engine.level.noodles[i]
-        var points = tracks[i].points
-        if end == 1 { points.reverse() }
-        let dir = end == 1 ? (noodle.dir2 ?? noodle.dir) : noodle.dir
-        var exit = points[points.count - 1]
-        if !plucked {
-            let inside = engine.rays[i][end].filter { engine.mask[$0] == 1 }.count
-            let run = CGFloat(inside) + 1.4
-            exit.x += CGFloat(dir.dx) * run
-            exit.y += CGFloat(dir.dy) * run
-            points.append(exit)
-        }
-        let goal = cellPoint(mouth)
-        let unit = 58 / cell
-        let side: CGFloat = exit.x < goal.x ? -1 : 1
-        let c1: CGPoint
-        let c2: CGPoint
-        if plucked {
-            c1 = CGPoint(x: exit.x, y: exit.y - 2.2 * unit)
-            c2 = CGPoint(x: goal.x + side * 0.3 * unit, y: goal.y + 2.4 * unit)
-        } else {
-            switch dir {
-            case .down:
-                c1 = CGPoint(x: exit.x + side * 0.9 * unit, y: exit.y + 4.6 * unit)
-                c2 = CGPoint(x: goal.x + side * 5.6 * unit, y: goal.y + 4.6 * unit)
-            case .up:
-                c1 = CGPoint(x: exit.x, y: exit.y - 1.1 * unit)
-                c2 = CGPoint(x: goal.x + side * 0.5 * unit, y: goal.y + 1.9 * unit)
-            case .left, .right:
-                c1 = CGPoint(x: exit.x + CGFloat(dir.dx) * 2.5 * unit, y: exit.y + 0.25 * unit)
-                c2 = CGPoint(x: goal.x + CGFloat(dir.dx) * 2.5 * unit, y: goal.y + 0.75 * unit)
-            }
-        }
-        for k in 1...40 { points.append(NoodleTrack.cubic(exit, c1, c2, goal, CGFloat(k) / 40)) }
-
-        let track = NoodleTrack(dense: points)
-        let bodyLength = tracks[i].length
-        let total = max(0.5, track.length - bodyLength)
-        let duration = min(0.66, max(0.42, 0.33 + Double(total * cell) * 0.00052))
-        let ready = 0.07
-        let flight = FlyingNoodle(texture: straightTexture(i), cell: cell)
-        flightLayer.addChild(flight)
-        noodleNodes.removeValue(forKey: i)?.removeFromParent()
-        shadowNodes.removeValue(forKey: i)?.removeFromParent()
-
-        let move = SKAction.customAction(withDuration: ready + duration * 1.26) { [weak self] node, elapsed in
-            guard let self = self, let flying = node as? FlyingNoodle else { return }
-            let t = Double(elapsed)
-            var head = bodyLength
-            var tail: CGFloat = 0
-            var options = NoodlePose.Options()
-            options.tapersTail = !noodle.isTwoHeaded
-            if t < ready {
-                let q = CGFloat(sin(t / ready * .pi / 2))
-                head = bodyLength - 0.24 * q
-                options.thin = 1 + 0.12 * q
-            } else {
-                let u = (t - ready) / duration
-                func curve(_ x: Double) -> CGFloat { return x <= 0 ? 0 : CGFloat(pow(x, 1.75)) }
-                head = min(track.length, bodyLength + total * curve(min(1, u)))
-                tail = min(track.length, (total + bodyLength) * curve((u - 0.10) / 1.16))
-                options.thin = min(1.1, max(0.60, sqrt(bodyLength / max(0.2, head - tail))))
-                options.wave = NoodlePose.Wave(
-                    amplitude: min(0.55, CGFloat(0.10 + 0.75 * u)) * (head > bodyLength + 2 ? 1 : 0.35),
-                    phase: CGFloat(-t * 29), frequency: 1.5, falloff: 0.8)
-            }
-            if head - tail < 0.15 {
-                flying.isHidden = true
-                return
-            }
-            let pose = NoodlePose(track: track, from: tail, to: head, options: options)
-            flying.follow(pose, place: self.scenePoint)
-        }
-        onSound?(noodle.path.count > 5 ? "slurp_long" : "slurp_short")
-        onUdo?("open")
-        // PORT: "broth_drop" and 7 drops when the head crosses the rim.
-        flight.run(.sequence([
-            .wait(forDuration: delay), move,
-            .run { [weak self] in self?.onUdo?("chew") },
-            .removeFromParent()
-        ]))
-    }
-
-    /// The same noodle, laid out straight, as the texture that FlyingNoodle bends.
-    private func straightTexture(_ i: Int) -> SKTexture {
-        let length = max(1, tracks[i].length)
-        let line = NoodleTrack(corners: [CGPoint(x: 0.6, y: 0.6), CGPoint(x: 0.6 + length, y: 0.6)])
-        var options = NoodlePose.Options()
-        options.tapersTail = !engine.level.noodles[i].isTwoHeaded
-        let p = NoodlePose(track: line, from: 0, to: line.length, options: options)
-        let image = UIGraphicsImageRenderer(size: CGSize(width: (length + 1.2) * cell, height: 1.2 * cell)).image { renderer in
-            let c = renderer.cgContext
-            c.scaleBy(x: cell, y: cell)
-            paintNoodle(c, i, p, mood: .open)
-        }
-        // PORT: draw the face as a separate upright node on top, as head() does. In this skeleton it bends with the body.
-        return SKTexture(image: image)
-    }
-
-    private func bump(_ i: Int, end: Int, blocker: SlurpBlocker) {
-        onSound?("bonk")
-        onUdo?("hurt")
-        guard let node = noodleNodes[i] else { return }
-        let noodle = engine.level.noodles[i]
-        let dir = end == 1 ? (noodle.dir2 ?? noodle.dir) : noodle.dir
-        let reach = (CGFloat(blocker.steps) + 0.30) * cell
-        let there = SKAction.moveBy(x: CGFloat(dir.dx) * reach, y: -CGFloat(dir.dy) * reach,
-                                    duration: 0.095 + 0.026 * Double(blocker.steps))
-        there.timingMode = .easeIn
-        let home = SKAction.move(to: node.position, duration: 0.26)
-        home.timingMode = .easeOut
-        // PORT: move along the body with NoodlePose instead of sliding the whole sprite (lunges() in play.js),
-        // 6 stars, screen shake of 4.5 points for 260 ms, "ouch" faces for 700 ms on both noodles.
-        node.run(.sequence([there, home]), withKey: "bump")
-        if blocker.kind == .noodle { shake(noodleNodes[blocker.id]) }
-        if blocker.kind == .topping { shake(toppingNodes[blocker.id]) }
-        if blocker.kind == .cloche { shake(lidNodes[blocker.id]) }
-    }
-
-    private func shake(_ node: SKNode?) {
-        guard let node = node, node.action(forKey: "shake") == nil else { return }
-        let a = SKAction.rotate(byAngle: 0.06, duration: 0.05)
-        let b = SKAction.rotate(byAngle: -0.12, duration: 0.09)
-        node.run(.sequence([a, b, a]), withKey: "shake")
-    }
-
-    private func popTopping(_ t: Int) {
-        guard let node = toppingNodes.removeValue(forKey: t) else { return }
-        onSound?("topping_pop")
-        let grow = SKAction.scale(to: 1.35, duration: 0.16)
-        grow.timingMode = .easeOut
-        let go = SKAction.group([.move(to: mouth, duration: 0.40), .scale(to: 0.3, duration: 0.40), .rotate(byAngle: 5, duration: 0.40)])
-        go.timingMode = .easeIn
-        node.run(.sequence([grow, go, .removeFromParent()]))
-    }
-
-    private func liftLid(_ k: Int) {
-        guard let node = lidNodes.removeValue(forKey: k) else { return }
-        onSound?("cloche_lift")
-        for i in 0..<engine.n where state.alive[i] == 1 && engine.under[i] == k { addNoodle(i) }
-        let up = SKAction.group([.moveBy(x: 0, y: cell * 6, duration: 0.62), .scale(by: 1.3, duration: 0.62), .fadeOut(withDuration: 0.62)])
-        up.timingMode = .easeIn
-        node.run(.sequence([up, .removeFromParent()]))
     }
 
     // MARK: Calls from the screen
 
     func revive() {
         state = SlurpEngine.revive(state)
+        failSent = false
         onHearts?(state.hearts)
         onUdo?("idle")
+        ignoreTouchesBriefly()
     }
 
-    /// Glows on the best free noodle. Returns false when there is nothing to show; then no hint may be used up.
-    @discardableResult
-    func showHint() -> Bool {
-        guard let move = engine.hint(state), let node = noodleNodes[move.i] else { return false }
-        onSound?("hint")
-        let pulse = SKAction.sequence([.scale(to: 1.10, duration: 0.25), .scale(to: 1.0, duration: 0.25)])
-        node.run(.repeat(pulse, count: 6), withKey: "hint")
-        return true
+    func setChopsticks(_ on: Bool) {
+        tool = on ? .chopsticks : .tap
+    }
+
+    // MARK: From rules to motion
+
+    func act(_ i: Int, end: Int = 0) {
+        guard state.status == .play, !finished, !live.contains(i), state.alive[i] == 1 else { return }
+        clearHint()
+        lookAt = (mids[i], now + 1.1)
+        let result: (state: SlurpState, events: [SlurpEvent])
+        if tool == .chopsticks {
+            result = engine.pluck(state, i)
+            guard !result.events.isEmpty else {
+                onMessage?("covered", 0)
+                return
+            }
+            tool = .tap
+            onHelperUsed?(.chopsticks)
+        } else {
+            result = engine.tap(state, i, end: end)
+        }
+        apply(result, tapped: i)
+        for k in faceNodes.keys where k != i { refreshFace(k) }
+        run(.sequence([.wait(forDuration: 1.12), .run { [weak self] in
+            guard let self = self else { return }
+            for k in self.faceNodes.keys { self.refreshFace(k) }
+        }]), withKey: "look")
+    }
+
+    func apply(_ result: (state: SlurpState, events: [SlurpEvent]), tapped i: Int) {
+        let events = result.events
+        guard !events.isEmpty else { return }
+        // Movers must see the noodle as it looked before.
+        var k = 0
+        var going = 0
+        for event in events {
+            switch event {
+            case .slurp(let noodle, let end, _):
+                fly(noodle, end: end, delay: Double(k) * 0.06, plucked: false)
+                k += 1
+                going += 1
+            case .pluck(let noodle):
+                fly(noodle, end: 0, delay: Double(k) * 0.06, plucked: true)
+                k += 1
+                going += 1
+            default:
+                break
+            }
+        }
+        let before = state
+        state = result.state
+        var bumped = false
+        for event in events {
+            switch event {
+            case .covered(_, let cloche):
+                jiggleLid(cloche)
+                onSound?("ice_crack")
+                onMessage?("covered", 0)
+            case .frozen(_, let left):
+                onSound?("ice_crack")
+                onHaptic?(.frozen)
+                onMessage?("frozen", left)
+                if let node = badgeNodes[i], !reduceMotion {
+                    node.run(.sequence([.scale(to: 1.28, duration: 0.13), .scale(to: 1, duration: 0.13)]))
+                }
+            case .bonk(_, let who, let end, let blocker):
+                combo = 0
+                bumped = true
+                lunge(who, end: end, blocker: blocker)
+            case .slurp, .pluck:
+                break
+            case .pop(let topping):
+                popTopping(topping)
+            case .lift(let cloche):
+                liftLid(cloche)
+            case .thaw(let noodle):
+                thaw(noodle)
+            case .burn(let noodle):
+                burn(noodle)
+            case .won, .lost:
+                break
+            }
+        }
+        if going > 0 { slurped(going, tapped: i) }
+        if state.out != before.out || state.mistakes != before.mistakes || bumped {
+            moves += 1
+            onMove?(moves)
+        }
+        onNoodlesLeft?(state.left)
+        refreshKnots()
+        refreshBadges(pop: state.out != before.out)
+        if peekUntil > now { drawPeek() }
+        if state.status == .won {
+            ending = true
+            if flights == 0 { finish() }
+        }
+        if state.status == .lost && !bumped { fail(after: 0.8) }
+    }
+
+    func fail(after seconds: TimeInterval) {
+        guard !failSent else { return }
+        failSent = true
+        onUdo?("worry")
+        let left = state.left
+        run(.sequence([.wait(forDuration: seconds), .run { [weak self] in
+            guard let self = self, self.state.status == .lost else { return }
+            self.onFail?(left)
+        }]))
     }
 }
 
-/// A straight noodle picture bent along a pose with SKWarpGeometryGrid. One node, one texture, one draw call.
-final class FlyingNoodle: SKSpriteNode {
-    private static let columns = 36
-    private let unit: CGFloat
-    private let source: [SIMD2<Float>]
+/// A face on its own node: upright, cached texture, squashes along the way it moves.
+final class FaceNode: SKNode {
+    private let squash = SKNode()
+    let sprite = SKSpriteNode()
 
-    init(texture: SKTexture, cell: CGFloat) {
-        unit = cell
-        var grid: [SIMD2<Float>] = []
-        for row in 0...1 {
-            for column in 0...FlyingNoodle.columns {
-                grid.append(SIMD2<Float>(Float(column) / Float(FlyingNoodle.columns), Float(row)))
-            }
-        }
-        source = grid
-        super.init(texture: texture, color: .clear, size: texture.size())
-        anchorPoint = .zero
-        subdivisionLevels = 1
+    override init() {
+        super.init()
+        sprite.zPosition = 1
+        squash.addChild(sprite)
+        addChild(squash)
     }
 
     @available(*, unavailable)
@@ -592,29 +931,11 @@ final class FlyingNoodle: SKSpriteNode {
         fatalError("Create the node in code")
     }
 
-    /// `place` turns cell coordinates into scene points. The picture is 1.2 cells high, so half of that is the edge of the strip.
-    func follow(_ pose: NoodlePose, place: (CGPoint) -> CGPoint) {
-        let last = pose.count - 1
-        var bottom: [SIMD2<Float>] = []
-        var top: [SIMD2<Float>] = []
-        let resting = NoodlePose.width / 2
-        for column in 0...FlyingNoodle.columns {
-            // The picture has 0.6 cells of air at both ends, so the first and last columns reach past the ends of the pose.
-            let f = CGFloat(column) / CGFloat(FlyingNoodle.columns) * CGFloat(last)
-            let i = min(last, Int(f.rounded()))
-            let half = 0.6 * pose.halfWidths[i] / resting
-            var p = pose.points[i]
-            if column == 0 || column == FlyingNoodle.columns {
-                let sign: CGFloat = column == 0 ? -1 : 1
-                p.x += sign * -pose.normals[i].dy * 0.6
-                p.y += sign * pose.normals[i].dx * 0.6
-            }
-            let a = place(CGPoint(x: p.x - pose.normals[i].dx * half, y: p.y - pose.normals[i].dy * half))
-            let b = place(CGPoint(x: p.x + pose.normals[i].dx * half, y: p.y + pose.normals[i].dy * half))
-            bottom.append(SIMD2<Float>(Float(a.x / size.width), Float(a.y / size.height)))
-            top.append(SIMD2<Float>(Float(b.x / size.width), Float(b.y / size.height)))
-        }
-        warpGeometry = SKWarpGeometryGrid(
-            columns: FlyingNoodle.columns, rows: 1, sourcePositions: source, destinationPositions: bottom + top)
+    /// `amount` > 0 stretches along `angle` (SpriteKit radians), < 0 squashes. The picture itself stays upright.
+    func setSquash(_ amount: CGFloat, angle: CGFloat) {
+        squash.zRotation = angle
+        squash.xScale = 1 + amount
+        squash.yScale = 1 - amount * 0.7
+        sprite.zRotation = -angle
     }
 }

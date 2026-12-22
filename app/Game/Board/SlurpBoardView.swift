@@ -41,13 +41,9 @@ struct SlurpBoardView: View {
 
             if let scene = model.scene {
                 GeometryReader { proxy in
-                    // Opaque scene (its background is the kit background): a transparent SKView stayed grey in the simulator.
-                    SpriteView(scene: scene, options: [.ignoresSiblingOrder])
-                        .onAppear {
-                            scene.backgroundColor = theme.uiColor(.background)
-                            scene.isPaused = isPaused
-                            model.place(in: proxy.size)
-                        }
+                    // Our own SKView, opaque, presented once (see BoardSceneView).
+                    BoardSceneView(scene: scene, isPaused: isPaused, background: theme.uiColor(.background))
+                        .onAppear { model.place(in: proxy.size) }
                         .onChange(of: proxy.size) { _, size in model.place(in: size) }
                 }
             } else if model.failedToLoad {
@@ -77,7 +73,6 @@ struct SlurpBoardView: View {
         .task { await model.load(audio: services.audio) }
         .onChange(of: session.revives) { _, _ in model.revive() }
         .onChange(of: isPaused) { _, paused in
-            model.scene?.isPaused = paused
             if !paused { model.scene?.ignoreTouchesBriefly() }
         }
     }
@@ -101,22 +96,57 @@ struct SlurpBoardView: View {
     // Use services.watchRewarded(.hint) for the ad and economy.spendCoins for coins.
 
     private func useHint() {
-        guard economy.count(of: Economy.hintKey) + economy.freeHintsLeft(isPass: store.isPass) > 0 else { return }
-        guard model.scene?.showHint() == true else { return }
-        _ = economy.useHint(level: session.level, isPass: store.isPass)
+        guard economy.count(of: Economy.hintKey) + economy.freeHintsLeft(isPass: store.isPass) > 0, let scene = model.scene else { return }
+        scene.onHelperUsed = helperUsed
+        scene.showHint()
     }
 
     private func useChopsticks() {
         guard economy.count(of: "sticks") > 0, let scene = model.scene else { return }
-        // The count goes down only when a noodle was really lifted.
-        scene.onToolUsed = { _ in economy.useBooster("sticks", level: session.level) }
-        scene.tool = scene.tool == .chopsticks ? .tap : .chopsticks
+        // The count goes down only when a noodle was really lifted (onHelperUsed).
+        scene.onHelperUsed = helperUsed
+        scene.setChopsticks(scene.tool != .chopsticks)
     }
 
     private func usePeek() {
-        guard economy.count(of: "peek") > 0 else { return }
-        // PORT: 6 seconds of guide lines for every noodle, green with an arrow or red with a cross (guide() in play.js).
-        // Then: economy.useBooster("peek", level: session.level)
+        guard economy.count(of: "peek") > 0, let scene = model.scene else { return }
+        scene.onHelperUsed = helperUsed
+        scene.showPeek()
+    }
+
+    private func helperUsed(_ helper: SlurpBoardScene.Helper) {
+        switch helper {
+        case .hint: _ = economy.useHint(level: session.level, isPass: store.isPass)
+        case .chopsticks: _ = economy.useBooster("sticks", level: session.level)
+        case .peek: _ = economy.useBooster("peek", level: session.level)
+        }
+    }
+}
+
+/// Hosts the board scene in our own SKView: presented once, opaque, multitouch on. Pausing stops the scene's actions
+/// but keeps the view drawing, so the board never shows an empty grey view.
+struct BoardSceneView: UIViewRepresentable {
+    let scene: SKScene
+    var isPaused: Bool
+    var background: UIColor
+
+    func makeUIView(context: Context) -> SKView {
+        let view = SKView()
+        view.ignoresSiblingOrder = true
+        view.isMultipleTouchEnabled = true
+        view.allowsTransparency = false
+        view.backgroundColor = background
+        scene.backgroundColor = background
+        view.presentScene(scene)
+        return view
+    }
+
+    func updateUIView(_ view: SKView, context: Context) {
+        if view.scene !== scene {
+            scene.backgroundColor = background
+            view.presentScene(scene)
+        }
+        if scene.isPaused != isPaused { scene.isPaused = isPaused }
     }
 }
 
@@ -187,10 +217,10 @@ final class SlurpBoardModel: ObservableObject {
         scene.onSound = { [weak self] name in self?.audio?.play(SoundName(name)) }
         scene.onHearts = { [weak self] value in self?.hearts = value }
         scene.onNoodlesLeft = { [weak self] value in self?.noodlesLeft = value }
-        scene.onMove = { [weak self] in self?.session.reportMove() }
+        scene.onMove = { [weak self] _ in self?.session.reportMove() }
         scene.onUdo = { [weak self] name in self?.udo = name }
         scene.onMessage = { [weak self] kind, number in self?.say(kind, number) }
-        scene.onLose = { [weak self] left in
+        scene.onFail = { [weak self] left in
             guard let self = self else { return }
             self.session.reportFail(score: self.slurped + total - left)
         }
@@ -224,8 +254,9 @@ final class SlurpBoardModel: ObservableObject {
 
     private func say(_ kind: String, _ number: Int) {
         switch kind {
-        case "frozen": message = number == 1 ? "Frozen. 1 more noodle to go" : "Frozen. \(number) more noodles to go"
-        default: message = "Clear around the lid first"
+        case "frozen": message = number == 1 ? L("play.frozen.one") : L("play.frozen.many", ["n": number])
+        case "burned": message = L("play.burned")
+        default: message = L("play.covered")
         }
         messageTask?.cancel()
         messageTask = Task { [weak self] in
