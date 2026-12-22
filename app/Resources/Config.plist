@@ -5,13 +5,13 @@
 	<!-- AdMob ad units of THIS game: AdMob website, Apps, your app, Ad units. They contain a slash "/". -->
 	<!-- Debug builds ignore them and use Google's test units. -->
 	<key>AdMobBannerUnitID</key>
-	<string>REPLACE_ME</string>
+	<string>ca-app-pub-8093231342012061/7356344166</string>
 	<key>AdMobInterstitialUnitID</key>
-	<string>REPLACE_ME</string>
+	<string>ca-app-pub-8093231342012061/3984588717</string>
 	<key>AdMobRewardedUnitID</key>
-	<string>REPLACE_ME</string>
+	<string>ca-app-pub-8093231342012061/8353556056</string>
 	<key>AdMobAppOpenUnitID</key>
-	<string>REPLACE_ME</string>
+	<string>ca-app-pub-8093231342012061/4363862668</string>
 	<!-- true: test ads in a Release build too, for TestFlight. Must be false for the App Store. -->
 	<!-- On until the real AdMob ids are in: Release builds then pass check-config.sh only with ALLOW_TEST_ADS=YES (TestFlight lane). -->
 	<key>ForceTestAds</key>

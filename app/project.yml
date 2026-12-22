@@ -75,8 +75,8 @@ targets:
         UIStatusBarHidden: true
         ITSAppUsesNonExemptEncryption: false
         NSUserTrackingUsageDescription: This lets our ad partners show you ads that fit you better. The game works the same either way.
-        # Google's TEST app ID. Replace it with this game's own AdMob app ID (it contains a "~") before release.
-        GADApplicationIdentifier: ca-app-pub-3940256099942544~1458002511
+        # Slurp's own AdMob app ID (docs/ADMOB.md). Debug builds still load Google's test units (AppConfig).
+        GADApplicationIdentifier: ca-app-pub-8093231342012061~8686251058
         # Google's list, read on 22 December 2026. Copy it again before release:
         # https://developers.google.com/admob/ios/3p-skadnetworks
         SKAdNetworkItems:
