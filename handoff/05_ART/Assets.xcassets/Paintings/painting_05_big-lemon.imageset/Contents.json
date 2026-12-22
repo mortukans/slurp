@@ -1,0 +1,23 @@
+{
+ "images": [
+  {
+   "idiom": "universal",
+   "scale": "1x",
+   "filename": "painting_05_big-lemon@1x.png"
+  },
+  {
+   "idiom": "universal",
+   "scale": "2x",
+   "filename": "painting_05_big-lemon@2x.png"
+  },
+  {
+   "idiom": "universal",
+   "scale": "3x",
+   "filename": "painting_05_big-lemon@3x.png"
+  }
+ ],
+ "info": {
+  "author": "xcode",
+  "version": 1
+ }
+}

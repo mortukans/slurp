@@ -1,0 +1,8 @@
+app/Slurp.xcodeproj/
+app/Generated/
+app/build/
+*.p8
+*.p12
+.env*
+.DS_Store
+xcuserdata/

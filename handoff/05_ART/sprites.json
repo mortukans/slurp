@@ -1,0 +1,555 @@
+{
+ "note": "Sizes in pixels. anchor is x,y from the top left, 0 to 1. Udo and the hats share one camera: put a hat on Udo by drawing it at the same width and the same bottom edge. Noodles, bowls and scenes are drawn in code, see DESIGN.md.",
+ "sprites": [
+  {
+   "name": "udo_idle",
+   "file": "udo_idle.png",
+   "w": 512,
+   "h": 512,
+   "anchor": [
+    0.5,
+    0.92
+   ],
+   "use": "Chef Udo, resting face"
+  },
+  {
+   "name": "udo_open",
+   "file": "udo_open.png",
+   "w": 512,
+   "h": 512,
+   "anchor": [
+    0.5,
+    0.92
+   ],
+   "use": "Udo, mouth open while a noodle is in the air"
+  },
+  {
+   "name": "udo_chew",
+   "file": "udo_chew.png",
+   "w": 512,
+   "h": 512,
+   "anchor": [
+    0.5,
+    0.92
+   ],
+   "use": "Udo, cheeks full"
+  },
+  {
+   "name": "udo_happy",
+   "file": "udo_happy.png",
+   "w": 512,
+   "h": 512,
+   "anchor": [
+    0.5,
+    0.92
+   ],
+   "use": "Udo, cheering (win)"
+  },
+  {
+   "name": "udo_worry",
+   "file": "udo_worry.png",
+   "w": 512,
+   "h": 512,
+   "anchor": [
+    0.5,
+    0.92
+   ],
+   "use": "Udo, last heart"
+  },
+  {
+   "name": "udo_hurt",
+   "file": "udo_hurt.png",
+   "w": 512,
+   "h": 512,
+   "anchor": [
+    0.5,
+    0.92
+   ],
+   "use": "Udo, after a bonk"
+  },
+  {
+   "name": "udo_sleep",
+   "file": "udo_sleep.png",
+   "w": 512,
+   "h": 512,
+   "anchor": [
+    0.5,
+    0.92
+   ],
+   "use": "Udo, asleep after 22 s without a tap, also the blink frame"
+  },
+  {
+   "name": "egg",
+   "file": "egg.png",
+   "w": 280,
+   "h": 280,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "topping, 2x2 or 1x1"
+  },
+  {
+   "name": "fishcake",
+   "file": "fishcake.png",
+   "w": 250,
+   "h": 250,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "topping"
+  },
+  {
+   "name": "mushroom",
+   "file": "mushroom.png",
+   "w": 224,
+   "h": 224,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "topping"
+  },
+  {
+   "name": "tomato",
+   "file": "tomato.png",
+   "w": 244,
+   "h": 244,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "topping"
+  },
+  {
+   "name": "meatball",
+   "file": "meatball.png",
+   "w": 214,
+   "h": 214,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "topping"
+  },
+  {
+   "name": "lime",
+   "file": "lime.png",
+   "w": 220,
+   "h": 220,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "topping"
+  },
+  {
+   "name": "prawn",
+   "file": "prawn.png",
+   "w": 219,
+   "h": 219,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "topping"
+  },
+  {
+   "name": "starcookie",
+   "file": "starcookie.png",
+   "w": 214,
+   "h": 214,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "topping, world 5"
+  },
+  {
+   "name": "cloche",
+   "file": "cloche.png",
+   "w": 360,
+   "h": 360,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "silver lid, seen from above, sits on a drawn tray"
+  },
+  {
+   "name": "coin",
+   "file": "coin.png",
+   "w": 224,
+   "h": 224,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "coin"
+  },
+  {
+   "name": "star_won",
+   "file": "star_won.png",
+   "w": 222,
+   "h": 222,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "star won"
+  },
+  {
+   "name": "star_empty",
+   "file": "star_empty.png",
+   "w": 222,
+   "h": 222,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "star not won"
+  },
+  {
+   "name": "heart_full",
+   "file": "heart_full.png",
+   "w": 231,
+   "h": 231,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "chilli heart, life"
+  },
+  {
+   "name": "heart_empty",
+   "file": "heart_empty.png",
+   "w": 231,
+   "h": 231,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "life lost"
+  },
+  {
+   "name": "gift",
+   "file": "gift.png",
+   "w": 251,
+   "h": 273,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "daily gift"
+  },
+  {
+   "name": "lock",
+   "file": "lock.png",
+   "w": 164,
+   "h": 222,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "locked"
+  },
+  {
+   "name": "crown",
+   "file": "crown.png",
+   "w": 298,
+   "h": 210,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "No-Ads Pass"
+  },
+  {
+   "name": "bulb",
+   "file": "bulb.png",
+   "w": 156,
+   "h": 226,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "Hint helper"
+  },
+  {
+   "name": "chopsticks",
+   "file": "chopsticks.png",
+   "w": 218,
+   "h": 241,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "Chopsticks helper"
+  },
+  {
+   "name": "peek",
+   "file": "peek.png",
+   "w": 247,
+   "h": 112,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "Peek helper"
+  },
+  {
+   "name": "moon",
+   "file": "moon.png",
+   "w": 188,
+   "h": 197,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "Midnight Menu"
+  },
+  {
+   "name": "bowl",
+   "file": "bowl.png",
+   "w": 580,
+   "h": 508,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "hero bowl for splash, icon start point and store art"
+  },
+  {
+   "name": "hat_toque",
+   "file": "hat_toque.png",
+   "w": 512,
+   "h": 704,
+   "anchor": [
+    0.5,
+    0.94
+   ],
+   "use": "Udo skin"
+  },
+  {
+   "name": "hat_boater",
+   "file": "hat_boater.png",
+   "w": 512,
+   "h": 704,
+   "anchor": [
+    0.5,
+    0.94
+   ],
+   "use": "Udo skin"
+  },
+  {
+   "name": "hat_leaf",
+   "file": "hat_leaf.png",
+   "w": 512,
+   "h": 704,
+   "anchor": [
+    0.5,
+    0.94
+   ],
+   "use": "Udo skin"
+  },
+  {
+   "name": "hat_shades",
+   "file": "hat_shades.png",
+   "w": 512,
+   "h": 704,
+   "anchor": [
+    0.5,
+    0.94
+   ],
+   "use": "Udo skin"
+  },
+  {
+   "name": "hat_antenna",
+   "file": "hat_antenna.png",
+   "w": 512,
+   "h": 704,
+   "anchor": [
+    0.5,
+    0.94
+   ],
+   "use": "Udo skin"
+  },
+  {
+   "name": "hat_crown",
+   "file": "hat_crown.png",
+   "w": 512,
+   "h": 704,
+   "anchor": [
+    0.5,
+    0.94
+   ],
+   "use": "Udo skin, pass only"
+  },
+  {
+   "name": "lantern",
+   "file": "lantern.png",
+   "w": 282,
+   "h": 360,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 1, kitchen"
+  },
+  {
+   "name": "soy",
+   "file": "soy.png",
+   "w": 178,
+   "h": 299,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 1, kitchen"
+  },
+  {
+   "name": "stool",
+   "file": "stool.png",
+   "w": 226,
+   "h": 316,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 1, kitchen"
+  },
+  {
+   "name": "oil",
+   "file": "oil.png",
+   "w": 259,
+   "h": 315,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 2, kitchen"
+  },
+  {
+   "name": "herbs",
+   "file": "herbs.png",
+   "w": 261,
+   "h": 333,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, worlds 2 and 3, kitchen"
+  },
+  {
+   "name": "steamer",
+   "file": "steamer.png",
+   "w": 326,
+   "h": 297,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 3, kitchen"
+  },
+  {
+   "name": "coconut",
+   "file": "coconut.png",
+   "w": 238,
+   "h": 331,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 4, kitchen"
+  },
+  {
+   "name": "parasol",
+   "file": "parasol.png",
+   "w": 422,
+   "h": 397,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 4"
+  },
+  {
+   "name": "planet",
+   "file": "planet.png",
+   "w": 322,
+   "h": 214,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "prop, world 5, kitchen"
+  },
+  {
+   "name": "rocket",
+   "file": "rocket.png",
+   "w": 250,
+   "h": 324,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "prop, world 5"
+  },
+  {
+   "name": "radio",
+   "file": "radio.png",
+   "w": 314,
+   "h": 293,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 5, kitchen"
+  },
+  {
+   "name": "candles",
+   "file": "candles.png",
+   "w": 262,
+   "h": 305,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 6, kitchen"
+  },
+  {
+   "name": "teapot",
+   "file": "teapot.png",
+   "w": 369,
+   "h": 242,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "prop, world 6, kitchen"
+  },
+  {
+   "name": "frog",
+   "file": "frog.png",
+   "w": 277,
+   "h": 279,
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "use": "lucky frog, kitchen"
+  },
+  {
+   "name": "logo",
+   "file": "logo.png",
+   "w": 1290,
+   "h": 659,
+   "anchor": [
+    0.5,
+    0.5
+   ],
+   "use": "wordmark, splash, 330 points wide"
+  }
+ ]
+}

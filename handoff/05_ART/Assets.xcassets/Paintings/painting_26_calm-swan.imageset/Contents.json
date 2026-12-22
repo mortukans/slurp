@@ -1,0 +1,23 @@
+{
+ "images": [
+  {
+   "idiom": "universal",
+   "scale": "1x",
+   "filename": "painting_26_calm-swan@1x.png"
+  },
+  {
+   "idiom": "universal",
+   "scale": "2x",
+   "filename": "painting_26_calm-swan@2x.png"
+  },
+  {
+   "idiom": "universal",
+   "scale": "3x",
+   "filename": "painting_26_calm-swan@3x.png"
+  }
+ ],
+ "info": {
+  "author": "xcode",
+  "version": 1
+ }
+}
