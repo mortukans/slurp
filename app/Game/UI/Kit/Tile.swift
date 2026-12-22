@@ -54,6 +54,14 @@ struct SideButton: View {
     var size: CGFloat = 60
     let action: () -> Void
 
+    init(image: String, title: String, showsDot: Bool = false, size: CGFloat = 60, action: @escaping () -> Void) {
+        self.image = image
+        self.title = title
+        self.showsDot = showsDot
+        self.size = size
+        self.action = action
+    }
+
     var body: some View {
         Button {
             feedback.tap()
@@ -97,6 +105,15 @@ struct HelperButton: View {
     var compact: Bool = false
     let action: () -> Void
 
+    init(image: String, title: String, count: Int, active: Bool = false, compact: Bool = false, action: @escaping () -> Void) {
+        self.image = image
+        self.title = title
+        self.count = count
+        self.active = active
+        self.compact = compact
+        self.action = action
+    }
+
     var body: some View {
         Button {
             feedback.tap()
@@ -135,6 +152,10 @@ struct SinkStyle: ButtonStyle {
 struct SlurpSwitch: View {
     @Environment(\.slurpFeedback) private var feedback
     @Binding var isOn: Bool
+
+    init(isOn: Binding<Bool>) {
+        _isOn = isOn
+    }
 
     var body: some View {
         Button {
@@ -263,6 +284,9 @@ struct StatBox: View {
 private struct KitControlsDemo: View {
     @State private var sound = true
     @State private var music = false
+
+    init() {}
+
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {

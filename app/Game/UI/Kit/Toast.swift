@@ -7,6 +7,10 @@ struct Toast: ViewModifier {
     @State private var shown: String?
     @State private var hideTask: Task<Void, Never>?
 
+    init(text: Binding<String?>) {
+        _text = text
+    }
+
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
@@ -66,6 +70,8 @@ extension View {
 
 private struct ToastDemo: View {
     @State private var note: String?
+
+    init() {}
 
     var body: some View {
         VStack {

@@ -31,7 +31,7 @@ enum SlurpTokens {
     }
 
     static func number(_ path: String, _ fallback: CGFloat) -> CGFloat {
-        if let found = value(path) as? NSNumber { return CGFloat(truncating: found) }
+        if let found = value(path) as? NSNumber { return CGFloat(found.doubleValue) }
         return fallback
     }
 

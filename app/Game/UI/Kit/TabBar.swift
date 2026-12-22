@@ -101,6 +101,8 @@ struct TabBar: View {
 private struct TabBarDemo: View {
     @State private var tab = SlurpTab.map
 
+    init() {}
+
     var body: some View {
         VStack(spacing: 0) {
             Spacer()

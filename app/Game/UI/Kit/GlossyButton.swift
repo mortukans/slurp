@@ -105,11 +105,12 @@ struct GlossyStyle: ButtonStyle {
     var size: GlossySize = .regular
     var wide = false
     var minHeight: CGFloat?
+    var fontSize: CGFloat?
 
     func makeBody(configuration: Configuration) -> some View {
         GlossyFace(color: color, radius: size.radius, isPressed: configuration.isPressed) {
             configuration.label
-                .font(SlurpFont.display(size.fontSize))
+                .font(SlurpFont.display(fontSize ?? size.fontSize))
                 .foregroundStyle(Color.white)
                 .slurpTextLip(color.lip)
                 .lineLimit(2)
@@ -135,6 +136,7 @@ struct GlossyButton: View {
     private let size: GlossySize
     private let wide: Bool
     private let minHeight: CGFloat?
+    private let fontSize: CGFloat?
     private let action: () -> Void
 
     init(
@@ -145,6 +147,7 @@ struct GlossyButton: View {
         size: GlossySize = .regular,
         wide: Bool = true,
         minHeight: CGFloat? = nil,
+        fontSize: CGFloat? = nil,
         action: @escaping () -> Void
     ) {
         self.title = title
@@ -154,6 +157,7 @@ struct GlossyButton: View {
         self.size = size
         self.wide = wide
         self.minHeight = minHeight
+        self.fontSize = fontSize
         self.action = action
     }
 
@@ -177,7 +181,7 @@ struct GlossyButton: View {
                 }
             }
         }
-        .buttonStyle(GlossyStyle(color: isEnabled ? color : .grey, size: size, wide: wide, minHeight: minHeight))
+        .buttonStyle(GlossyStyle(color: isEnabled ? color : .grey, size: size, wide: wide, minHeight: minHeight, fontSize: fontSize))
         .accessibilityLabel(subtitle.map { "\(title), \($0)" } ?? title)
     }
 

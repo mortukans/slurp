@@ -62,6 +62,11 @@ struct CoinPill: View {
     let coins: Int
     var onTap: (() -> Void)?
 
+    init(coins: Int, onTap: (() -> Void)? = nil) {
+        self.coins = coins
+        self.onTap = onTap
+    }
+
     var body: some View {
         if let onTap = onTap {
             Button {
