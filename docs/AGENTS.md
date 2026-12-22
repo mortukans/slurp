@@ -18,11 +18,17 @@ There is NO Mac here. Code is compiled only on GitHub Actions (macOS runner):
 
 | Owner | Paths |
 |---|---|
-| foundation (main) | everything that exists in `app/` at commit 0 (Game/, GameKitLite/, GameTests/, Resources/, project.yml, Scripts/) |
-| bowl | `app/Game/Board/Bowl/` (new) |
-| ui-kit + screens A | `app/Game/UI/` (new) |
-| screens B | `app/Game/Screens/` (new) |
+| **Wave 2 (from 2026-12-22, main = fc73231)** | |
+| shell (integrator) | `app/Game/App/`, `app/GameKitLite/Sources/App/`, `app/Scripts/screens.txt` |
+| board | `app/Game/Board/` (incl. `Bowl/`), `app/Game/Rules/` (rules logic must stay identical to engine.js) |
+| progress | `app/Game/Progress/` (new): coins, gifts, Daily Bowl / Midnight Menu state, streaks, unlocks, tutorial + rule-card triggers; pure Swift + tests in `app/GameTests/Progress*` |
+| money | `app/GameKitLite/Sources/Ads/`, `app/GameKitLite/Sources/Store/`, `app/GameKitLite/Sources/Core/Ad*.swift`, `app/Products.storekit`, `app/Resources/Config.plist`, `app/Resources/remote_config.json` |
+| feel | `app/GameKitLite/Sources/Feel/`, `app/Resources/audio/`, `app/Game/UI/` and `app/Game/Screens/` (only accessibility/Dynamic Type/Reduce Motion fixes and strings) |
+| lead | `project.yml`, `.github/`, `docs/`, anything else; ask the lead |
 
+Cross-owner needs: the shell wires everything. Others expose small public APIs (documented at the top of
+their main file) and tell the lead what the shell must call. Do not edit another owner's files; if you need
+a change there, put it in your report.
 New folders under `app/Game/` are picked up by XcodeGen automatically (no project.yml change).
 
 ## Shared UI contract (implemented by ui-kit in `app/Game/UI/Kit/`, used by everyone)
