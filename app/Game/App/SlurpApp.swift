@@ -8,9 +8,20 @@ struct SlurpApp: App {
         gameSounds: SoundName.slurp
     )
 
+    /// The value after a launch argument, for example "map" in `-preview -screen map`.
+    private static func launchValue(_ name: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+
     var body: some Scene {
         WindowGroup {
-            AppShell(services: services, title: "Slurp!", levelCount: 300) { session, isPaused in
+            // `-screen map` (and play, win, fail, shop, settings) opens one screen directly, for CI screenshots.
+            AppShell(
+                services: services, title: "Slurp!", levelCount: 300,
+                startScreen: SlurpApp.launchValue("-screen")
+            ) { session, isPaused in
                 SlurpBoardView(session: session, isPaused: isPaused)
             }
             .preferredColorScheme(.dark)

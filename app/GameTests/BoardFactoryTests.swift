@@ -41,15 +41,22 @@ final class BoardFactoryTests: XCTestCase {
         let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
         let factory = try BoardFactory(bundle: bundle)
 
+        var daily = 0
+        var midnight = 0
         for item in file.daily {
             let level = try await factory.daily(year: item.year, month: item.month, day: item.day)
             XCTAssertEqual(signature(level), item.signature, "daily \(item.year)-\(item.month)-\(item.day)")
-            XCTAssertNotNil(SlurpEngine(level: level).solve())
+            let route = SlurpEngine(level: level).solve()
+            XCTAssertNotNil(route)
+            if signature(level) == item.signature && route != nil { daily += 1 }
         }
         for item in file.midnight {
             let level = try await factory.midnight(emptied: item.emptied, seed: item.seed)
             XCTAssertEqual(signature(level), item.signature, "midnight \(item.seed), bowl \(item.emptied + 1)")
-            XCTAssertNotNil(SlurpEngine(level: level).solve())
+            let route = SlurpEngine(level: level).solve()
+            XCTAssertNotNil(route)
+            if signature(level) == item.signature && route != nil { midnight += 1 }
         }
+        print("[SLURP] boards: daily \(daily)/\(file.daily.count), midnight \(midnight)/\(file.midnight.count) match board-vectors.json and are solvable")
     }
 }

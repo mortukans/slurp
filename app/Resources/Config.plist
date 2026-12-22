@@ -13,13 +13,14 @@
 	<key>AdMobAppOpenUnitID</key>
 	<string>REPLACE_ME</string>
 	<!-- true: test ads in a Release build too, for TestFlight. Must be false for the App Store. -->
+	<!-- On until the real AdMob ids are in: Release builds then pass check-config.sh only with ALLOW_TEST_ADS=YES (TestFlight lane). -->
 	<key>ForceTestAds</key>
-	<false/>
+	<true/>
 	<!-- G for a 4+ app, PG for a 9+ app. -->
 	<key>MaxAdContentRating</key>
 	<string>G</string>
 	<key>ProductPrefix</key>
-	<string>lv.slurp.app</string>
+	<string>lv.slurp</string>
 	<key>TermsURL</key>
 	<string>https://www.apple.com/legal/internet-services/itunes/dev/stdeula/</string>
 	<key>PrivacyURL</key>

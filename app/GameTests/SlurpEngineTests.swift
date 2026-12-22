@@ -85,6 +85,7 @@ final class SlurpEngineTests: XCTestCase {
         let file = try load(SlurpLevelFile.self, "levels")
         XCTAssertEqual(vectors.cases.count, 43)
 
+        var matched = 0
         for (number, item) in vectors.cases.enumerated() {
             let engine = SlurpEngine(level: file.levels[item.level - 1])
             let label = "case \(number), level \(item.level), rule \(item.rule)"
@@ -100,9 +101,12 @@ final class SlurpEngineTests: XCTestCase {
                 XCTFail("unknown move \(item.move.type)")
                 continue
             }
+            let events = result.events.map { Event($0) }
             XCTAssertEqual(result.state, item.after, label)
-            XCTAssertEqual(result.events.map { Event($0) }, item.events, label)
+            XCTAssertEqual(events, item.events, label)
+            if result.state == item.after && events == item.events { matched += 1 }
         }
+        print("[SLURP] single moves: \(matched)/\(vectors.cases.count) match engine.js (state and events)")
     }
 
     func testFullSolutionsWinWithoutMistakes() throws {
@@ -110,6 +114,8 @@ final class SlurpEngineTests: XCTestCase {
         let file = try load(SlurpLevelFile.self, "levels")
         XCTAssertEqual(vectors.solutions.count, 20)
 
+        var wins = 0
+        var sameRoute = 0
         for solution in vectors.solutions {
             let engine = SlurpEngine(level: file.levels[solution.level - 1])
             var state = engine.start()
@@ -118,17 +124,28 @@ final class SlurpEngineTests: XCTestCase {
             }
             XCTAssertEqual(state.status, .won, "level \(solution.level)")
             XCTAssertEqual(state.mistakes, 0, "level \(solution.level)")
-            XCTAssertEqual(engine.solve(), solution.moves, "the Swift solver takes another route in level \(solution.level)")
+            let route = engine.solve()
+            XCTAssertEqual(route, solution.moves, "the Swift solver takes another route in level \(solution.level)")
+            if state.status == .won && state.mistakes == 0 { wins += 1 }
+            if route == solution.moves { sameRoute += 1 }
         }
+        print("[SLURP] solutions: \(wins)/\(vectors.solutions.count) win with 0 mistakes, solver route identical in \(sameRoute)/\(vectors.solutions.count)")
     }
 
     func testAll300LevelsAreSolvable() throws {
         let file = try load(SlurpLevelFile.self, "levels")
         XCTAssertEqual(file.levels.count, 300)
         XCTAssertEqual(file.worlds.count, 6)
+        let started = Date()
+        var solved = 0
         for level in file.levels {
-            XCTAssertNotNil(SlurpEngine(level: level).solve(), "level \(level.id)")
+            let route = SlurpEngine(level: level).solve()
+            XCTAssertNotNil(route, "level \(level.id)")
+            if route != nil { solved += 1 }
         }
+        let seconds = Date().timeIntervalSince(started)
+        print(String(format: "[SLURP] solver: %d/%d levels solved in %.2f s (limit 5 s)", solved, file.levels.count, seconds))
+        XCTAssertLessThan(seconds, 5, "the solver must finish all 300 levels in under 5 seconds")
     }
 
     /// The idea the whole game rests on: taking a noodle out never blocks another one.

@@ -1,0 +1,6 @@
+map
+play
+win
+fail
+shop
+settings

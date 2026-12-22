@@ -13,7 +13,7 @@
           "locale": "en_US"
         }
       ],
-      "productID": "lv.slurp.app.coins.small",
+      "productID": "lv.slurp.coins.small",
       "referenceName": "Handful of Coins",
       "type": "Consumable"
     },
@@ -28,7 +28,7 @@
           "locale": "en_US"
         }
       ],
-      "productID": "lv.slurp.app.coins.medium",
+      "productID": "lv.slurp.coins.medium",
       "referenceName": "Big Bowl of Coins",
       "type": "Consumable"
     },
@@ -43,7 +43,7 @@
           "locale": "en_US"
         }
       ],
-      "productID": "lv.slurp.app.coins.large",
+      "productID": "lv.slurp.coins.large",
       "referenceName": "Full Pot of Coins",
       "type": "Consumable"
     },
@@ -58,7 +58,7 @@
           "locale": "en_US"
         }
       ],
-      "productID": "lv.slurp.app.removeads.forever",
+      "productID": "lv.slurp.removeads.forever",
       "referenceName": "Remove Ads Forever",
       "type": "NonConsumable"
     }
@@ -92,7 +92,7 @@
               "locale": "en_US"
             }
           ],
-          "productID": "lv.slurp.app.pass.yearly",
+          "productID": "lv.slurp.pass.yearly",
           "recurringSubscriptionPeriod": "P1Y",
           "referenceName": "No-Ads Pass Yearly",
           "subscriptionGroupID": "21000001",
@@ -113,7 +113,7 @@
               "locale": "en_US"
             }
           ],
-          "productID": "lv.slurp.app.pass.monthly",
+          "productID": "lv.slurp.pass.monthly",
           "recurringSubscriptionPeriod": "P1M",
           "referenceName": "No-Ads Pass Monthly",
           "subscriptionGroupID": "21000001",

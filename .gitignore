@@ -6,3 +6,4 @@ app/build/
 .env*
 .DS_Store
 xcuserdata/
+.claude/
