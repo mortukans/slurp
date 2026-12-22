@@ -135,6 +135,7 @@ struct PaintedPlate: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
     }
 }
 

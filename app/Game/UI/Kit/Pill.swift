@@ -34,6 +34,7 @@ struct Pill: View {
             if let icon = icon {
                 SlurpImage(icon)
                     .frame(width: 30, height: 30)
+                    .accessibilityHidden(true)
             }
             Text(text)
                 .font(SlurpFont.display(17))
@@ -46,6 +47,7 @@ struct Pill: View {
                     .foregroundStyle(Color(hex: 0x8ADE4C))
                     .frame(width: 15, height: 15)
                     .fontWeight(.black)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.leading, icon == nil ? 13 : 6)
@@ -76,9 +78,11 @@ struct CoinPill: View {
                 Pill("\(coins)", icon: "coin", trailingIcon: SlurpIcon.plus)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(coins) \(L("win.coins"))")
+            .accessibilityLabel(L("gift.coins", ["n": coins]))
+            .accessibilityHint(L("shop.title"))
         } else {
             Pill("\(coins)", icon: "coin")
+                .accessibilityLabel(L("gift.coins", ["n": coins]))
         }
     }
 }
@@ -107,7 +111,7 @@ struct HeartsPill: View {
                         .scaledToFit()
                         .frame(width: 29, height: 29)
                         .scaleEffect(index < hearts ? 1 : 0.9)
-                        .animation(.spring(response: 0.3, dampingFraction: 0.4), value: hearts)
+                        .slurpMotion(.spring(response: 0.3, dampingFraction: 0.4), value: hearts)
                 }
             }
         }
@@ -115,7 +119,7 @@ struct HeartsPill: View {
         .frame(height: 40)
         .background(PillBackground())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(practice ? L("play.safe") : "\(hearts) of \(maxHearts) hearts")
+        .accessibilityLabel(practice ? L("play.safe") : slurpA11y("a11y.hearts", "{n} of {m} hearts", ["n": hearts, "m": maxHearts]))
     }
 }
 
@@ -149,7 +153,7 @@ struct CountBadge: View {
             .padding(.horizontal, 5)
             .frame(minWidth: 25, minHeight: 25)
             .background(
-                Capsule().fill(count > 0 ? Color(hex: 0xD92C24) : Color(hex: 0x2F8F24))
+                Capsule().fill(count > 0 ? Color(hex: 0xD92C24) : Color(hex: 0x2D8822))
                     .overlay(Capsule().stroke(Color.white, lineWidth: 2.5))
             )
     }

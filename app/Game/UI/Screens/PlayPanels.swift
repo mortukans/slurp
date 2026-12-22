@@ -16,6 +16,7 @@ struct PanelScreen<Content: View>: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        .dynamicTypeSize(...SlurpTypeCap.tight)
     }
 }
 
@@ -84,6 +85,7 @@ struct WinScreen: View {
                         .foregroundStyle(SlurpPalette.title)
                         .multilineTextAlignment(.center)
                         .padding(.top, 4)
+                        .accessibilityAddTraits(.isHeader)
                     plate(size: compact ? 150 : 206)
                         .padding(.top, 2)
                     if let progress = paintingProgress {
@@ -132,7 +134,7 @@ struct WinScreen: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(stars) of 3 stars")
+        .accessibilityLabel(slurpA11y("a11y.starsOf", "{n} of 3 stars", ["n": stars]))
     }
 
     private func plate(size: CGFloat) -> some View {
@@ -146,7 +148,9 @@ struct WinScreen: View {
                 .shadow(color: Color(hex: 0x3C1A0A, opacity: 0.3), radius: 8, x: 4, y: 8)
         }
         .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(SlurpPaintings.name(painting))
+        .accessibilityAddTraits(.isImage)
     }
 
     private var gain: some View {
@@ -159,7 +163,7 @@ struct WinScreen: View {
                 .monospacedDigit()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("+\(coins) \(L("win.coins"))")
+        .accessibilityLabel(L("toast.coins", ["n": coins]))
     }
 
     private func start() {
@@ -425,7 +429,7 @@ struct AdPlaceholderScreen: View {
         ZStack(alignment: .topTrailing) {
             Color(hex: 0xD9D4DC).ignoresSafeArea()
             VStack(spacing: 9) {
-                Text(L("ad.title")).font(SlurpFont.heavy(28))
+                Text(L("ad.title")).font(SlurpFont.heavy(28)).accessibilityAddTraits(.isHeader)
                 Text(kind).font(SlurpFont.body(15.5))
                 Text(L("ad.note")).font(SlurpFont.body(15.5))
             }
@@ -454,6 +458,7 @@ struct AdPlaceholderScreen: View {
             .padding(.trailing, 14)
             .padding(.top, 6)
         }
+        .dynamicTypeSize(...SlurpTypeCap.page)
         .task {
             while left > 0 {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -529,8 +534,7 @@ struct RewardOfferScreen: View {
                     VStack(spacing: 14) {
                         GlossyButton(adTitle, subtitle: adSubtitle, color: .teal, icon: SlurpIcon.video, action: onWatchAd)
                         if let price = coinPrice {
-                            GlossyButton("\(price)", color: .amber, icon: "coin", action: onCoins)
-                                .accessibilityLabel("\(price) \(L("win.coins"))")
+                            GlossyButton("\(price)", color: .amber, icon: "coin", accessibilityLabel: L("fail.revive.coins", ["n": price]), action: onCoins)
                         }
                     }
                 }

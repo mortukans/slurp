@@ -3,6 +3,7 @@ import SwiftUI
 /// A short note that drops in under the top HUD and leaves after tokens timing.toast (1.7 s).
 /// Set the binding to a text to show it; the toast sets it back to nil.
 struct Toast: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var text: String?
     @State private var shown: String?
     @State private var hideTask: Task<Void, Never>?
@@ -32,7 +33,7 @@ struct Toast: ViewModifier {
                         )
                         .padding(.horizontal, 24)
                         .padding(.top, 64)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .top).combined(with: .opacity))
                         .allowsHitTesting(false)
                         .accessibilityAddTraits(.updatesFrequently)
                         .id(message)
@@ -49,7 +50,7 @@ struct Toast: ViewModifier {
 
     private func show(_ message: String) {
         hideTask?.cancel()
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.6)) { shown = message }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.32, dampingFraction: 0.6)) { shown = message }
         UIAccessibility.post(notification: .announcement, argument: message)
         let duration = UInt64(SlurpTokens.number("timing.toast", 1700)) * 1_000_000
         hideTask = Task { @MainActor in

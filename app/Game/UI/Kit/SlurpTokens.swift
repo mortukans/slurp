@@ -107,6 +107,8 @@ enum GlossyColor: String, CaseIterable {
 }
 
 /// DynaPuff 700 for titles, buttons and numbers; Nunito 800 and 900 for reading.
+/// The fonts follow Dynamic Type (relative to the text style nearest in size): at the default text size
+/// they are exactly `size` points. Screens cap the growth with `.dynamicTypeSize(...)`, the game UI has fixed boxes.
 enum SlurpFont {
     static func display(_ size: CGFloat) -> Font { custom("dynapuff-700", size, weight: .heavy) }
     static func body(_ size: CGFloat) -> Font { custom("nunito-800", size, weight: .bold) }
@@ -122,9 +124,67 @@ enum SlurpFont {
 
     private static func custom(_ file: String, _ size: CGFloat, weight: Font.Weight) -> Font {
         if let name = FontRegistry.postScriptName(file: file) {
-            return Font.custom(name, fixedSize: size)
+            return Font.custom(name, size: size, relativeTo: textStyle(for: size))
         }
+        // Only when the bundled fonts are missing; stays at its fixed size.
         return Font.system(size: size, weight: weight, design: .rounded)
+    }
+
+    /// The text style whose default size is nearest, so each size grows like the system text around it.
+    private static func textStyle(for size: CGFloat) -> Font.TextStyle {
+        switch size {
+        case ..<11.5: return .caption2
+        case ..<12.5: return .caption
+        case ..<14: return .footnote
+        case ..<16: return .subheadline
+        case ..<18.5: return .body
+        case ..<21: return .title3
+        case ..<25: return .title2
+        case ..<31: return .title
+        default: return .largeTitle
+        }
+    }
+}
+
+/// Dynamic Type caps of the game UI. The layouts are fixed game boards and plates, so text may grow only so far.
+enum SlurpTypeCap {
+    /// Play screen HUD, tab bar, map chrome, panels over the board.
+    static let tight = DynamicTypeSize.xLarge
+    /// List pages and pop-ups that scroll or fit themselves.
+    static let page = DynamicTypeSize.xxLarge
+}
+
+/// Text that VoiceOver reads and strings.en.json has no key for. The key wins once a string catalogue
+/// or strings.en.json has it; until then the English fallback is used. Keys: see the "a11y." list in the
+/// feel agent's report.
+func slurpA11y(_ key: String, _ english: String, _ values: [String: Any] = [:]) -> String {
+    var text = L(key)
+    if text == key { text = english }
+    for (name, value) in values {
+        text = text.replacingOccurrences(of: "{\(name)}", with: "\(value)")
+    }
+    return text
+}
+
+extension View {
+    /// `.animation(animation, value:)` that is off when Reduce Motion is on.
+    func slurpMotion<V: Equatable>(_ animation: Animation?, value: V) -> some View {
+        modifier(SlurpMotionAnimation(animation: animation, value: value))
+    }
+}
+
+private struct SlurpMotionAnimation<V: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let animation: Animation?
+    let value: V
+
+    init(animation: Animation?, value: V) {
+        self.animation = animation
+        self.value = value
+    }
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : animation, value: value)
     }
 }
 

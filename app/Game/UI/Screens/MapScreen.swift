@@ -112,6 +112,7 @@ struct MapScreen: View {
         }
         .background(SlurpPalette.night.ignoresSafeArea())
         .toast($note)
+        .dynamicTypeSize(...SlurpTypeCap.tight)
     }
 
     // MARK: Chrome
@@ -124,7 +125,8 @@ struct MapScreen: View {
                 Pill("\(state.totalStars)", icon: "star_won")
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(state.totalStars) stars")
+            .accessibilityLabel(slurpA11y("a11y.stars", "{n} stars", ["n": state.totalStars]))
+            .accessibilityHint(L("kitchen.title"))
         }
     }
 
@@ -135,6 +137,7 @@ struct MapScreen: View {
                 SideButton(image: "moon", title: twoLines(L("home.menu")), size: small ? 54 : 60) {
                     if state.midnightOpen { onMidnight() } else { note = L("menu.locked") }
                 }
+                .accessibilityValue(state.midnightOpen ? "" : L("menu.locked"))
             }
             Spacer()
             VStack(alignment: .trailing, spacing: small ? 9 : 14) {
@@ -514,11 +517,13 @@ private struct MapBowlRow: View {
                     )
                     .position(x: prop.x, y: middle + 30)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             if isCurrent {
                 CurrentGlow()
                     .position(x: x, y: middle)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             Button { onBowl(level) } label: {
                 bowl(level: level, place: place, done: done, isCurrent: isCurrent, size: size)
@@ -528,11 +533,13 @@ private struct MapBowlRow: View {
             .buttonStyle(SinkStyle())
             .position(x: x, y: middle)
             .accessibilityLabel(accessibility(done: done, hard: hard))
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
 
             if hard {
                 HardBadge()
                     .position(x: x + size * 0.33, y: middle - size * 0.36)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             if done {
                 HStack(spacing: -1) {
@@ -546,6 +553,7 @@ private struct MapBowlRow: View {
                 }
                 .position(x: x, y: middle + size * 0.37)
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             if isCurrent && level <= SlurpPlace.levelCount {
                 let side: CGFloat = x > geometry.width / 2 ? -1 : 1
@@ -605,7 +613,7 @@ private struct MapBowlRow: View {
     private func accessibility(done: Bool, hard: Bool) -> String {
         var text = L("home.level", ["n": level])
         if hard { text += ", " + L("home.hard") }
-        if done { text += ", \(state.levelStars[level] ?? 1) stars" }
+        if done { text += ", " + slurpA11y("a11y.stars", "{n} stars", ["n": state.levelStars[level] ?? 1]) }
         if level > state.currentLevel { text += ", " + L("home.locked", ["n": level - 1]) }
         return text
     }
@@ -724,7 +732,8 @@ private struct PlaceCard: View {
         }
         .frame(width: width, height: MapGeometry.head)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(open ? place.name : "\(place.name), \(L("home.level", ["n": place.firstLevel]))")
+        .accessibilityLabel(open ? place.name : "\(place.name), \(L("home.locked", ["n": place.firstLevel - 1]))")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -53,7 +53,8 @@ struct KitchenScreen: View {
             ScrPageBackground(world: 1)
             VStack(spacing: 0) {
                 ScrPageHeader(title: L("kitchen.title")) {
-                    ScrHudPill(icon: "star_won", value: starsToSpend, accessibilityName: L("kitchen.title"))
+                    ScrHudPill(icon: "star_won", value: starsToSpend, accessibilityName: L("kitchen.title"),
+                               accessibilityText: scrL("kitchen.text", ["n": starsToSpend]))
                 }
                 VStack(spacing: 22) {
                     ScrKitchenRoom(placed: Array(things.prefix(placedCount)), missing: Array(things.dropFirst(placedCount)),
@@ -72,6 +73,7 @@ struct KitchenScreen: View {
                 .padding(.bottom, 16)
             }
         }
+        .dynamicTypeSize(...SlurpTypeCap.page)
     }
 
     @ViewBuilder
@@ -131,6 +133,8 @@ struct ScrProgressBar: View {
                 Text("\(value) / \(total)")
                     .font(SlurpFont.heavy(13.5))
                     .foregroundStyle(ScrColor.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity)
             }
         }

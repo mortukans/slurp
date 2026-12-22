@@ -70,6 +70,7 @@ struct SideButton: View {
             VStack(spacing: 5) {
                 SlurpImage(image)
                     .frame(width: size * 0.78, height: size * 0.78)
+                    .accessibilityHidden(true)
                     .frame(width: size, height: size)
                     .background(CreamPlate(radius: size * 0.37, edge: 3, lip: 5, top: SlurpPalette.panelTop, bottom: Color(hex: 0xF7DCB0), shadowRadius: 7, shadowY: 11, shadowOpacity: 0.4))
                     .overlay(alignment: .topTrailing) {
@@ -121,6 +122,7 @@ struct HelperButton: View {
         } label: {
             SlurpImage(image)
                 .frame(width: 52, height: compact ? 37 : 44)
+                .accessibilityHidden(true)
                 .frame(width: 64, height: compact ? 46 : 54)
                 .background(CreamPlate(
                     radius: 21, edge: 3, lip: 5,
@@ -136,6 +138,7 @@ struct HelperButton: View {
         }
         .buttonStyle(SinkStyle())
         .accessibilityLabel("\(title), \(count)")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -164,11 +167,13 @@ struct SlurpSwitch: View {
         } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule()
-                    .fill(isOn ? Color(hex: 0x2F8F24) : Color(hex: 0xB39A9C))
+                    .fill(isOn ? Color(hex: 0x2D8822) : Color(hex: 0xB39A9C))
                     .overlay(Capsule().stroke(Color(hex: 0x320A1E, opacity: 0.25), lineWidth: 2).blur(radius: 1.5).offset(y: 1.5).mask(Capsule()))
                 Text(isOn ? L("set.on") : L("set.off"))
                     .font(SlurpFont.heavy(13))
                     .foregroundStyle(isOn ? Color.white : Color(hex: 0x2D0F22))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity, alignment: isOn ? .leading : .trailing)
                     .padding(.horizontal, 10)
                 Circle()
@@ -211,7 +216,9 @@ struct SettingRow: View {
                     .frame(height: 2)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityRepresentation {
+            Toggle(title, isOn: $isOn)
+        }
     }
 
     private struct Line: Shape {
@@ -297,7 +304,7 @@ private struct KitControlsDemo: View {
                 }
                 HStack(spacing: 30) {
                     SideButton(image: "icon_calendar", title: L("home.daily"), showsDot: true) {}
-                    SideButton(image: "moon", title: "Midnight\nMenu") {}
+                    SideButton(image: "moon", title: L("home.menu").replacingOccurrences(of: " ", with: "\n")) {}
                 }
                 HStack(spacing: 20) {
                     HelperButton(image: "bulb", title: L("play.hint"), count: 3) {}

@@ -81,6 +81,7 @@ struct SlurpSettingsScreen: View {
                 }
             }
         }
+        .dynamicTypeSize(...SlurpTypeCap.page)
     }
 
     private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

@@ -41,7 +41,8 @@ enum ScrColor {
     static let titleRed = hex(0xC4231F)
     static let herb = hex(0x35992A)
     static let herbDark = hex(0x1D6410)
-    static let switchOn = hex(0x2F8F24)
+    /// 0x2D8822 (prototype 0x2F8F24): a hair darker so the white "On" reaches 4.5:1.
+    static let switchOn = hex(0x2D8822)
     static let switchOff = hex(0xB39A9C)
     static let lip = hex(0xC99A62)
     static let pillTop = hex(0x4A1F5A)
@@ -157,6 +158,8 @@ struct ScrHudPill: View {
     let value: Int
     var showsPlus: Bool = false
     var accessibilityName: String
+    /// What VoiceOver reads instead of "<accessibilityName> <value>", e.g. "2505 coins".
+    var accessibilityText: String? = nil
 
     var body: some View {
         HStack(spacing: 6) {
@@ -168,6 +171,7 @@ struct ScrHudPill: View {
                 .font(SlurpFont.display(17))
                 .foregroundStyle(.white)
                 .monospacedDigit()
+                .lineLimit(1)
             if showsPlus {
                 Image(systemName: "plus")
                     .font(.system(size: 15, weight: .black))
@@ -185,7 +189,7 @@ struct ScrHudPill: View {
                 .shadow(color: ScrColor.hex(0x140218, 0.3), radius: 5, y: 5)
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(accessibilityName) \(value)")
+        .accessibilityLabel(accessibilityText ?? "\(accessibilityName) \(value)")
     }
 }
 
@@ -197,11 +201,14 @@ struct ScrCoinPill: View {
     var body: some View {
         if let action {
             Button(action: action) {
-                ScrHudPill(icon: "coin", value: coins, showsPlus: true, accessibilityName: L("shop.coins"))
+                ScrHudPill(icon: "coin", value: coins, showsPlus: true, accessibilityName: L("shop.coins"),
+                           accessibilityText: L("gift.coins", ["n": coins]))
             }
             .buttonStyle(ScrPressStyle())
+            .accessibilityHint(L("shop.title"))
         } else {
-            ScrHudPill(icon: "coin", value: coins, showsPlus: true, accessibilityName: L("shop.coins"))
+            ScrHudPill(icon: "coin", value: coins, showsPlus: true, accessibilityName: L("shop.coins"),
+                       accessibilityText: L("gift.coins", ["n": coins]))
         }
     }
 }
@@ -321,6 +328,8 @@ struct ScrGlossyButton: View {
     var radius: CGFloat = 17
     var horizontalPadding: CGFloat = 12
     var fillsWidth: Bool = true
+    /// What VoiceOver reads instead of the title (a bare price: "400 coins").
+    var spokenLabel: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -328,9 +337,11 @@ struct ScrGlossyButton: View {
             HStack(spacing: 6) {
                 if let icon {
                     Image(icon).resizable().scaledToFit().frame(width: fontSize + 6, height: fontSize + 6)
+                        .accessibilityHidden(true)
                 }
                 if let systemIcon {
                     Image(systemName: systemIcon).font(.system(size: fontSize, weight: .black))
+                        .accessibilityHidden(true)
                 }
                 if !title.isEmpty {
                     Text(title)
@@ -344,6 +355,7 @@ struct ScrGlossyButton: View {
             .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: height)
         }
         .buttonStyle(ScrGlossyStyle(color: color, radius: radius))
+        .accessibilityLabel(Text(spokenLabel ?? title))
     }
 }
 
@@ -404,10 +416,9 @@ struct ScrSwitch: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(isOn ? L("set.on") : L("set.off"))
-        .accessibilityAddTraits(.isButton)
+        .accessibilityRepresentation {
+            Toggle(label, isOn: $isOn)
+        }
     }
 
     private var knob: some View {
@@ -418,6 +429,8 @@ struct ScrSwitch: View {
             Text(isOn ? L("set.on") : L("set.off"))
                 .font(SlurpFont.heavy(14))
                 .foregroundStyle(isOn ? .white : ScrColor.hex(0x2D0F22))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .frame(maxWidth: .infinity, alignment: isOn ? .leading : .trailing)
                 .padding(.horizontal, 10)
             Circle()
@@ -522,7 +535,8 @@ struct ScrPreviewTabBar: View {
     var body: some View {
         LinearGradient(colors: [ScrColor.hex(0x5C2A6C), ScrColor.hex(0x351244)], startPoint: .top, endPoint: .bottom)
             .frame(height: 68)
-            .overlay(Text("tab bar").font(SlurpFont.display(13)).foregroundStyle(.white.opacity(0.5)))
+            .overlay(Text(verbatim: "tab bar").font(SlurpFont.display(13)).foregroundStyle(.white.opacity(0.5)))
+            .accessibilityHidden(true)
             .background(ScrColor.hex(0x351244).ignoresSafeArea(edges: .bottom))
     }
 }

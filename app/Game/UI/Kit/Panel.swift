@@ -78,7 +78,7 @@ struct Panel<Content: View>: View {
             }
             .overlay(alignment: .topTrailing) {
                 if let onClose = onClose {
-                    GlossyIconButton(icon: SlurpIcon.close, color: .red, size: 46, accessibilityLabel: "Close", action: onClose)
+                    GlossyIconButton(icon: SlurpIcon.close, color: .red, size: 46, accessibilityLabel: L("ad.close"), action: onClose)
                         .offset(x: 9, y: -17)
                 }
             }
@@ -178,6 +178,7 @@ struct ScrimOverlay<Content: View>: View {
                 .contentShape(Rectangle())
                 .onTapGesture {}
                 .opacity(shown ? 1 : 0)
+                .accessibilityHidden(true)
             content
                 .padding(.horizontal, 18)
                 .scaleEffect(shown || reduceMotion ? 1 : 0.6)
@@ -191,6 +192,7 @@ struct ScrimOverlay<Content: View>: View {
             }
         }
         .accessibilityAddTraits(.isModal)
+        .dynamicTypeSize(...SlurpTypeCap.page)
     }
 }
 

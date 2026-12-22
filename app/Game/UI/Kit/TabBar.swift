@@ -51,6 +51,7 @@ struct TabBar: View {
                 .shadow(color: Color(hex: 0x140218, opacity: 0.45), radius: 11, x: 0, y: -12)
                 .ignoresSafeArea(edges: .bottom)
         )
+        .dynamicTypeSize(...SlurpTypeCap.tight)
     }
 
     private func button(_ tab: SlurpTab) -> some View {
@@ -67,6 +68,7 @@ struct TabBar: View {
                     .frame(width: 36, height: 36)
                     .scaleEffect(isOn ? 1.22 : 1)
                     .offset(y: isOn ? -5 : 0)
+                    .accessibilityHidden(true)
                 Text(tab.title)
                     .font(SlurpFont.display(12.5))
                     .foregroundStyle(isOn ? Color.white : Color(hex: 0xF0D9F7))
@@ -90,7 +92,7 @@ struct TabBar: View {
                 }
             }
             .contentShape(Rectangle())
-            .animation(.spring(response: 0.3, dampingFraction: 0.55), value: isOn)
+            .slurpMotion(.spring(response: 0.3, dampingFraction: 0.55), value: isOn)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab.title)

@@ -146,6 +146,7 @@ struct PlayChrome<Banner: View>: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        .dynamicTypeSize(...SlurpTypeCap.tight)
     }
 
     // MARK: Top
@@ -162,7 +163,7 @@ struct PlayChrome<Banner: View>: View {
                     if hud.isTutorial {
                         GlossyButton(L("onb.skip"), color: .plum, size: .small, wide: false, action: onSkip)
                     } else {
-                        GlossyIconButton(icon: SlurpIcon.pause, color: .plum, size: 46, accessibilityLabel: L("pause.title"), action: onPause)
+                        GlossyIconButton(icon: SlurpIcon.pause, color: .plum, size: 46, accessibilityLabel: slurpA11y("a11y.pause", "Pause"), action: onPause)
                     }
                     levelChip
                 }
@@ -331,6 +332,8 @@ struct AdBannerPlaceholder: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(hex: 0xE9E4EA))
             .overlay(alignment: .top) { Rectangle().fill(Color(hex: 0xB9AEBF)).frame(height: 1) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L("ad.banner"))
         } else {
             Color.clear
         }
@@ -363,6 +366,7 @@ struct CoachCard: View {
             Text(L("onb.\(step).title"))
                 .font(SlurpFont.display(22))
                 .foregroundStyle(SlurpPalette.title)
+                .accessibilityAddTraits(.isHeader)
             Text(L("onb.\(step).text"))
                 .font(SlurpFont.body(16.5))
                 .foregroundStyle(Color(hex: 0x4D2334))
