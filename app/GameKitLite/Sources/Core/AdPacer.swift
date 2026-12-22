@@ -10,6 +10,10 @@ enum AdTrigger: String, Codable, CaseIterable {
     case endlessGameOver
     case midLevel
     case appLaunch
+    /// A Midnight Menu bowl was cleared and the next one follows. Never an ad (MONETIZATION.md: "bowl > bowl > bowl (no ads)").
+    case endlessBowlCleared
+    /// The player closed the pause menu. Never an ad (MONETIZATION.md "Never": when leaving pause).
+    case pauseLeft
 }
 
 enum AdSkipReason: String, Codable, CaseIterable {
@@ -27,6 +31,8 @@ enum AdSkipReason: String, Codable, CaseIterable {
     case tooEarlyInLife
     case notAwayLongEnough
     case continueLimit
+    case betweenBowls
+    case leavingPause
 }
 
 enum AdDecision: Equatable {
@@ -107,6 +113,10 @@ enum AdPacer {
             return .skip(.appLaunch)
         case .levelRevived:
             return .skip(.levelContinues)
+        case .endlessBowlCleared:
+            return .skip(.betweenBowls)
+        case .pauseLeft:
+            return .skip(.leavingPause)
         case .levelWon, .levelFailed, .endlessGameOver:
             break
         }

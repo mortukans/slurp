@@ -3,6 +3,14 @@ import Combine
 import UIKit
 import UserMessagingPlatform
 
+// MARK: - Public API (money agent)
+//   await consent.refreshOnLaunch()        every launch (GameServices.start). No window. Starts ads if consent is known.
+//   await consent.runFlowIfNeeded()        after level 3 is finished (GameServices.askConsentIfDue) and before the first
+//                                          rewarded ad (GameServices.watchRewarded). UMP form, then ATT, then ads start.
+//   consent.needsPrivacyRow                Settings shows the row "Ad choices" (strings set.ads; QA D19) while true.
+//   await consent.showPrivacyOptions()     the row's action: opens Google's form again.
+// Ads (all four kinds) load only after this flow allowed them: AdsManaging.start() is called from here only.
+
 /// Order: Google's consent form (UMP), then Apple's tracking question (ATT), then the ad SDK starts.
 ///
 /// Nothing is asked on the first launch. The questions come after level 3 (`consentAfterLevel`), just before ads can
@@ -80,6 +88,11 @@ final class ConsentManager: ObservableObject {
             return
         }
         refreshPrivacyRow()
+        if !isFinished, ConsentInformation.shared.canRequestAds {
+            isFinished = true
+            UserDefaults.standard.set(true, forKey: finishedKey)
+            startAds()
+        }
     }
 
     // MARK: Steps

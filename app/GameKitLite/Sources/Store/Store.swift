@@ -2,23 +2,28 @@ import Combine
 import Foundation
 import StoreKit
 
-/// The products of every game. The full ID is "<ProductPrefix>.<rawValue>", for example "com.studio.slurp.pass.yearly".
-/// Use the same IDs in App Store Connect and in Products.storekit.
-enum ProductKind: String, CaseIterable {
-    case passMonthly = "pass.monthly"
-    case passYearly = "pass.yearly"
-    case removeAds = "removeads.forever"
-    case coinsSmall = "coins.small"
-    case coinsMedium = "coins.medium"
-    case coinsLarge = "coins.large"
-
-    var isCoinPack: Bool {
-        switch self {
-        case .coinsSmall, .coinsMedium, .coinsLarge: return true
-        case .passMonthly, .passYearly, .removeAds: return false
-        }
-    }
-}
+// MARK: - Public API (money agent). What the shell and the screens call
+//
+// Setup (GameServices, once):
+//   store.onCoinsPurchased = { amount, transactionID in progress.grantPurchasedCoins(amount, transactionID: transactionID) }
+//       Must save the coins and return true; return false and StoreKit re-sends the transaction next launch.
+//       Must be idempotent by transactionID. Coins arrive here also for Ask to Buy approvals and after a crash.
+//   store.start()                                   at launch, after the hook above is set
+//   await store.refreshEntitlements()               when the scene becomes active (a pass can end while asleep)
+//
+// State (all @Published, observe them):
+//   store.entitlements  .isPass / .hasRemoveAds / .isAdFree / .hasPassPerks   (also store.isPass, store.hasRemoveAds)
+//   store.products, store.isLoadingProducts, store.didFailToLoad, store.isPurchasing, store.isTrialAvailable
+//
+// Screen data (plain values, prices only from StoreKit):
+//   store.passOffer  -> PassScreen(yearlyPrice:monthlyPrice:trialPeriod:savePercent:removeAdsPrice:isActive:isBusy:...)
+//   store.shopOffer  -> SlurpShopScreen(showsPass:showsRemoveAds:removeAdsPrice:offers: ShopOffer.standard(ids:prices:), isBusy:)
+//
+// Actions:
+//   await store.buy(.passYearly / .passMonthly / .removeAds / .coinsSmall ...)  or  await store.buy(id: "coins.small")
+//       -> PurchaseOutcome; show outcome.message as a toast when it is non-nil (nil for cancel: QA E6).
+//   await store.restorePurchases() -> RestoreOutcome; show .message (QA E9). (store.restore() -> Bool also works.)
+//   await store.loadProducts()   for the "Try again" button when store.didFailToLoad (QA E12).
 
 enum PurchaseOutcome: Equatable {
     case success
@@ -26,6 +31,59 @@ enum PurchaseOutcome: Equatable {
     case pending
     case cancelled
     case failed
+
+    /// One line for a toast. Nil means say nothing (a cancel is not a failure, QA E6).
+    var message: String? {
+        switch self {
+        case .success: return "Thank you!"
+        case .pending: return "Waiting for approval. It arrives by itself when it is approved."
+        case .cancelled: return nil
+        case .failed: return "The purchase did not go through. Nothing was charged."
+        }
+    }
+}
+
+enum RestoreOutcome: Equatable {
+    /// The pass or Remove Ads was found and is active again.
+    case restored
+    /// Apple answered, but this Apple Account has no pass or Remove Ads.
+    case nothingFound
+
+    var message: String {
+        switch self {
+        case .restored: return "Purchases restored"
+        case .nothingFound: return "No earlier purchases found for this Apple Account. Coins are not restored."
+        }
+    }
+}
+
+/// Everything PassScreen needs, from StoreKit.
+struct PassOffer: Equatable {
+    var yearlyPrice: String?
+    var monthlyPrice: String?
+    /// "7 days", only if this account may still get the free trial. Nil: show no "free" wording.
+    var trialPeriod: String?
+    /// "Save 58%" on the yearly plan.
+    var savePercent: Int?
+    /// Nil when Remove Ads must not be offered (pass or Remove Ads already owned) or is not loaded.
+    var removeAdsPrice: String?
+    var isActive: Bool
+    var isBusy: Bool
+    /// The App Store did not answer: show a line and a Try again button that calls loadProducts().
+    var didFailToLoad: Bool
+}
+
+/// Everything SlurpShopScreen needs, from StoreKit.
+struct ShopStoreOffer: Equatable {
+    var showsPass: Bool
+    var showsRemoveAds: Bool
+    var removeAdsPrice: String?
+    /// Short ids for ShopOffer.standard(ids:prices:): ["coins.small", "coins.medium", "coins.large"].
+    var coinIDs: [String]
+    /// Prices in the same order; nil while loading.
+    var coinPrices: [String?]
+    var isBusy: Bool
+    var didFailToLoad: Bool
 }
 
 /// StoreKit 2: products, purchases, entitlements and restore. No server needed.
@@ -33,6 +91,9 @@ enum PurchaseOutcome: Equatable {
 final class Store: ObservableObject {
     @Published private(set) var products: [ProductKind: Product] = [:]
     @Published private(set) var isLoadingProducts = false
+    /// The last load failed or returned nothing (offline). The screens show a line and Try again.
+    @Published private(set) var didFailToLoad = false
+    @Published private(set) var entitlements: StoreEntitlements
     @Published private(set) var isPass: Bool
     @Published private(set) var hasRemoveAds: Bool
     /// True only if Apple says this account may still have the free trial.
@@ -40,31 +101,47 @@ final class Store: ObservableObject {
     @Published private(set) var isPurchasing = false
 
     /// Pays out coins for a transaction, once. Must return true only when the coins are saved.
+    var onCoinsPurchased: ((_ amount: Int, _ transactionID: String) -> Bool)?
+    /// Older hook, kept so the starter GameServices still compiles. Used only when onCoinsPurchased is nil.
     var onCoinPurchase: ((ProductKind, String) -> Bool)?
 
-    private let prefix: String
+    let catalog: ProductCatalog
     private let analytics: AnalyticsLogging
     private var updatesTask: Task<Void, Never>?
+    private var deliveryLog: CoinDeliveryLog
 
     private static let passKey = "cached_is_pass"
     private static let removeAdsKey = "cached_remove_ads"
+    private static let deliveryKey = "coin_delivery_log"
 
     init(productPrefix: String, analytics: AnalyticsLogging) {
-        prefix = productPrefix
+        catalog = ProductCatalog(prefix: productPrefix)
         self.analytics = analytics
         // The last known answer, so a paying player never sees an ad in the first second. Checked again in start().
-        isPass = UserDefaults.standard.bool(forKey: Store.passKey)
-        hasRemoveAds = UserDefaults.standard.bool(forKey: Store.removeAdsKey)
+        let cached = StoreEntitlements(
+            isPass: UserDefaults.standard.bool(forKey: Store.passKey),
+            hasRemoveAds: UserDefaults.standard.bool(forKey: Store.removeAdsKey)
+        )
+        entitlements = cached
+        isPass = cached.isPass
+        hasRemoveAds = cached.hasRemoveAds
+        if let data = UserDefaults.standard.data(forKey: Store.deliveryKey),
+           let log = try? JSONDecoder().decode(CoinDeliveryLog.self, from: data) {
+            deliveryLog = log
+        } else {
+            deliveryLog = CoinDeliveryLog()
+        }
     }
 
-    var isAdFree: Bool { return isPass || hasRemoveAds }
+    var isAdFree: Bool { return entitlements.isAdFree }
 
-    /// Call once at launch, after `onCoinPurchase` is set.
+    /// Call once at launch, after `onCoinsPurchased` is set.
     func start() {
         guard updatesTask == nil else { return }
         updatesTask = Task { [weak self] in
             for await result in StoreKit.Transaction.updates {
-                await self?.handle(result)
+                guard let self = self else { return }
+                await self.handle(result)
             }
         }
         Task { [weak self] in
@@ -75,11 +152,46 @@ final class Store: ObservableObject {
     }
 
     func productID(_ kind: ProductKind) -> String {
-        return "\(prefix).\(kind.rawValue)"
+        return catalog.productID(kind)
     }
 
-    private func matchKind(_ id: String) -> ProductKind? {
-        return ProductKind.allCases.first { productID($0) == id }
+    // MARK: Screen data
+
+    func price(_ kind: ProductKind) -> String? {
+        return products[kind]?.displayPrice
+    }
+
+    var passOffer: PassOffer {
+        var save: Int?
+        if let yearly = products[.passYearly]?.price, let monthly = products[.passMonthly]?.price {
+            save = StoreOfferRules.savePercent(yearly: yearly, monthly: monthly)
+        }
+        var trialWords: String?
+        if let offer = products[.passYearly]?.subscription?.introductoryOffer, offer.paymentMode == .freeTrial {
+            trialWords = offer.period.plainText
+        }
+        return PassOffer(
+            yearlyPrice: price(.passYearly),
+            monthlyPrice: price(.passMonthly),
+            trialPeriod: StoreOfferRules.trialText(periodText: trialWords, isEligible: isTrialAvailable),
+            savePercent: save,
+            removeAdsPrice: StoreOfferRules.offersRemoveAds(entitlements) ? price(.removeAds) : nil,
+            isActive: entitlements.isPass,
+            isBusy: isPurchasing,
+            didFailToLoad: didFailToLoad
+        )
+    }
+
+    var shopOffer: ShopStoreOffer {
+        return ShopStoreOffer(
+            showsPass: StoreOfferRules.showsPassCard(entitlements),
+            showsRemoveAds: StoreOfferRules.offersRemoveAds(entitlements),
+            removeAdsPrice: price(.removeAds),
+            coinIDs: ProductKind.coinPacks.map { $0.rawValue },
+            coinPrices: ProductKind.coinPacks.map { price($0) },
+            isBusy: isPurchasing,
+            didFailToLoad: didFailToLoad
+        )
     }
 
     // MARK: Products
@@ -89,18 +201,18 @@ final class Store: ObservableObject {
         isLoadingProducts = true
         defer { isLoadingProducts = false }
         do {
-            let ids = ProductKind.allCases.map { productID($0) }
-            let loaded = try await Product.products(for: ids)
+            let loaded = try await Product.products(for: catalog.allProductIDs)
             var result: [ProductKind: Product] = [:]
             for product in loaded {
-                if let kind = matchKind(product.id) {
+                if let kind = catalog.kind(for: product.id) {
                     result[kind] = product
                 }
             }
             products = result
+            didFailToLoad = result.isEmpty
             await refreshTrial()
         } catch {
-            // Offline. The paywall shows a "Try again" button while `products` is empty.
+            didFailToLoad = products.isEmpty
         }
     }
 
@@ -115,7 +227,15 @@ final class Store: ObservableObject {
 
     // MARK: Buying
 
+    /// For screens that hold a product id: the full id or the short one ("coins.small").
+    func buy(id: String) async -> PurchaseOutcome {
+        guard let kind = catalog.kind(for: id) else { return .failed }
+        return await buy(kind)
+    }
+
     func buy(_ kind: ProductKind) async -> PurchaseOutcome {
+        // Remove Ads is not sold to a pass owner (QA E11); the screens hide it, this is the second lock.
+        if kind == .removeAds, !StoreOfferRules.offersRemoveAds(entitlements) { return .failed }
         guard !isPurchasing, let product = products[kind] else { return .failed }
         isPurchasing = true
         defer { isPurchasing = false }
@@ -141,8 +261,14 @@ final class Store: ObservableObject {
         return outcome
     }
 
-    /// For the Restore button. Apple may ask for the password. Returns true if something was found.
+    /// For the Restore button. Apple may ask for the password. Returns true if the pass or Remove Ads is active.
+    @discardableResult
     func restore() async -> Bool {
+        return await restorePurchases() == .restored
+    }
+
+    /// The same as restore(), with a message for each case (QA E9).
+    func restorePurchases() async -> RestoreOutcome {
         do {
             try await AppStore.sync()
         } catch {
@@ -150,7 +276,7 @@ final class Store: ObservableObject {
         }
         await finishOpenTransactions()
         await refreshEntitlements()
-        return isAdFree
+        return isAdFree ? .restored : .nothingFound
     }
 
     // MARK: Transactions
@@ -160,16 +286,20 @@ final class Store: ObservableObject {
     private func handle(_ result: VerificationResult<StoreKit.Transaction>) async -> Bool {
         guard case .verified(let transaction) = result else { return false }
 
-        guard let kind = matchKind(transaction.productID) else {
+        guard let kind = catalog.kind(for: transaction.productID) else {
             // Not one of ours (for example a product removed in a later version). Leave it alone.
             return false
         }
 
-        if kind.isCoinPack {
-            if transaction.revocationDate == nil {
-                let isSaved = onCoinPurchase?(kind, String(transaction.id)) ?? false
-                // Not finished on purpose: StoreKit sends it again at the next launch.
-                guard isSaved else { return false }
+        if let amount = kind.coinAmount {
+            let id = String(transaction.id)
+            if transaction.revocationDate == nil, !deliveryLog.wasDelivered(id) {
+                guard deliverCoins(amount, kind: kind, transactionID: id) else {
+                    // Not finished on purpose: StoreKit sends it again at the next launch (QA E8).
+                    return false
+                }
+                deliveryLog.markDelivered(id)
+                saveDeliveryLog()
             }
             await transaction.finish()
             return true
@@ -180,6 +310,19 @@ final class Store: ObservableObject {
         return true
     }
 
+    private func deliverCoins(_ amount: Int, kind: ProductKind, transactionID: String) -> Bool {
+        if let hook = onCoinsPurchased {
+            return hook(amount, transactionID)
+        }
+        return onCoinPurchase?(kind, transactionID) ?? false
+    }
+
+    private func saveDeliveryLog() {
+        if let data = try? JSONEncoder().encode(deliveryLog) {
+            UserDefaults.standard.set(data, forKey: Store.deliveryKey)
+        }
+    }
+
     private func finishOpenTransactions() async {
         for await result in StoreKit.Transaction.unfinished {
             await handle(result)
@@ -188,48 +331,53 @@ final class Store: ObservableObject {
 
     /// Call at launch and whenever the app becomes active: a subscription can end while the app sleeps.
     func refreshEntitlements() async {
-        var pass = false
-        var forever = false
+        var owned: [StoreEntitlements.Owned] = []
         for await result in StoreKit.Transaction.currentEntitlements {
-            guard case .verified(let transaction) = result, transaction.revocationDate == nil else { continue }
-            switch matchKind(transaction.productID) {
-            case .some(.passMonthly), .some(.passYearly):
-                pass = true
-            case .some(.removeAds):
-                forever = true
-            case .some(.coinsSmall), .some(.coinsMedium), .some(.coinsLarge), .none:
-                break
-            }
+            guard case .verified(let transaction) = result else { continue }
+            owned.append(StoreEntitlements.Owned(
+                productID: transaction.productID,
+                revokedAt: transaction.revocationDate,
+                expiresAt: transaction.expirationDate,
+                isUpgraded: transaction.isUpgraded
+            ))
         }
-        if isPass != pass { isPass = pass }
-        if hasRemoveAds != forever { hasRemoveAds = forever }
-        UserDefaults.standard.set(pass, forKey: Store.passKey)
-        UserDefaults.standard.set(forever, forKey: Store.removeAdsKey)
+        apply(StoreEntitlements.resolve(owned, catalog: catalog, now: Date()))
+    }
+
+    private func apply(_ new: StoreEntitlements) {
+        if entitlements != new {
+            analytics.log(.custom(name: "entitlements_changed", params: [
+                "pass": String(new.isPass), "remove_ads": String(new.hasRemoveAds)
+            ]))
+            entitlements = new
+        }
+        if isPass != new.isPass { isPass = new.isPass }
+        if hasRemoveAds != new.hasRemoveAds { hasRemoveAds = new.hasRemoveAds }
+        UserDefaults.standard.set(new.isPass, forKey: Store.passKey)
+        UserDefaults.standard.set(new.hasRemoveAds, forKey: Store.removeAdsKey)
     }
 }
 
 // MARK: Texts for the paywall
 
 extension Product.SubscriptionPeriod {
+    private var unitForRules: StoreOfferRules.PeriodUnit {
+        switch unit {
+        case .day: return .day
+        case .week: return .week
+        case .month: return .month
+        case .year: return .year
+        @unknown default: return .month
+        }
+    }
+
     /// "7 days", "1 month", "1 year". A week is written in days, which is how the trial is described everywhere.
     var plainText: String {
-        switch unit {
-        case .day: return value == 1 ? "1 day" : "\(value) days"
-        case .week: return "\(value * 7) days"
-        case .month: return value == 1 ? "1 month" : "\(value) months"
-        case .year: return value == 1 ? "1 year" : "\(value) years"
-        @unknown default: return "\(value)"
-        }
+        return StoreOfferRules.periodText(unit: unitForRules, value: value)
     }
 
     /// "month" or "year", for "€3.99 per month".
     var perText: String {
-        switch unit {
-        case .day: return value == 1 ? "day" : "\(value) days"
-        case .week: return value == 1 ? "week" : "\(value) weeks"
-        case .month: return value == 1 ? "month" : "\(value) months"
-        case .year: return value == 1 ? "year" : "\(value) years"
-        @unknown default: return "period"
-        }
+        return StoreOfferRules.perText(unit: unitForRules, value: value)
     }
 }

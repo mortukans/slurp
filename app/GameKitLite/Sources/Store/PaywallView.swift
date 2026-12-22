@@ -147,7 +147,7 @@ struct PaywallView: View {
             if let product = store.products[.passMonthly] {
                 planRow(.monthly, title: "Pass, monthly", product: product, note: "Everything above")
             }
-            if let product = store.products[.removeAds] {
+            if let product = store.products[.removeAds], StoreOfferRules.offersRemoveAds(store.entitlements) {
                 planRow(.forever, title: "Remove ads forever", product: product,
                         note: "Only removes banners and ads between levels. No daily extras.")
             }
