@@ -151,6 +151,7 @@ struct MapScreen: View {
     private var playButton: some View {
         if state.isFinished {
             GlossyButton(L("home.menu"), color: .plum, size: .big, wide: false, action: onMidnight)
+                .padding(.horizontal, 40)
         } else {
             let level = max(1, state.currentLevel)
             let hard = state.isHard(level)
@@ -159,10 +160,9 @@ struct MapScreen: View {
                 subtitle: L("home.level", ["n": level]) + (hard ? " · " + L("home.hard") : ""),
                 color: hard ? .red : .green,
                 size: .big,
-                wide: false,
                 minHeight: 70
             ) { onPlay(level) }
-            .frame(minWidth: 216)
+            .frame(width: 216)
             .slurpPulse()
         }
     }
