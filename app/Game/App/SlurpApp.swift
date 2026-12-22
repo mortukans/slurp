@@ -1,29 +1,24 @@
 import SwiftUI
 
-/// Replaces Template/App/GameApp.swift and ExampleBoard.swift. make-app.sh puts it in place.
+/// Replaces Template/App/GameApp.swift and ExampleBoard.swift.
+/// `-preview`: mock ads, no consent, a throw-away save. `-preview -screen <name>`: one screen for CI (see ShellLaunch).
 @main
 struct SlurpApp: App {
+    private static let isPreview = ProcessInfo.processInfo.arguments.contains("-preview")
+
     @StateObject private var services = GameServices(
-        mode: ProcessInfo.processInfo.arguments.contains("-preview") ? .preview : .live,
+        mode: SlurpApp.isPreview ? .preview : .live,
         gameSounds: SoundName.slurp
     )
 
-    /// The value after a launch argument, for example "map" in `-preview -screen map`.
-    private static func launchValue(_ name: String) -> String? {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
-        return arguments[index + 1]
-    }
-
     var body: some Scene {
         WindowGroup {
-            // `-screen map` (and play, win, fail, shop, settings) opens one screen directly, for CI screenshots.
-            AppShell(
-                services: services, title: "Slurp!", levelCount: 300,
-                startScreen: SlurpApp.launchValue("-screen")
-            ) { session, isPaused in
-                SlurpBoardView(session: session, isPaused: isPaused)
-            }
+            ShellRoot(
+                services: services,
+                isPreview: SlurpApp.isPreview,
+                // Only with -preview: the screenshot seed writes into the save, which is a throw-away one only then.
+                launch: ShellLaunch(screen: SlurpApp.isPreview ? ShellLaunch.value("-screen") : nil)
+            )
             .preferredColorScheme(.dark)
             .statusBarHidden()
         }

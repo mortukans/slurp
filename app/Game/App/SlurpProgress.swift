@@ -19,6 +19,34 @@ struct SlurpProgress: Codable, Equatable {
     var shakesScreen = true
     /// The board the player left in the middle.
     var openBoard: OpenBoard?
+    /// Longest Daily Bowl streak so far (the kit keeps only the current one).
+    var bestStreak = 0
+    /// GAME-DESIGN 7: the start helpers (3 Hints, 1 Chopsticks, 2 Peeks) were given.
+    var startHelpersGiven = false
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case rim, ownedRims, hat, ownedHats, kitchenPlaced, seenRules, showsGuideLine, shakesScreen, openBoard
+        case bestStreak, startHelpersGiven
+    }
+
+    /// Missing keys keep their start value, so a save from an older build still loads.
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        let start = SlurpProgress()
+        rim = try box.decodeIfPresent(String.self, forKey: .rim) ?? start.rim
+        ownedRims = try box.decodeIfPresent([String].self, forKey: .ownedRims) ?? start.ownedRims
+        hat = try box.decodeIfPresent(String.self, forKey: .hat) ?? start.hat
+        ownedHats = try box.decodeIfPresent([String].self, forKey: .ownedHats) ?? start.ownedHats
+        kitchenPlaced = try box.decodeIfPresent(Int.self, forKey: .kitchenPlaced) ?? start.kitchenPlaced
+        seenRules = try box.decodeIfPresent([String].self, forKey: .seenRules) ?? start.seenRules
+        showsGuideLine = try box.decodeIfPresent(Bool.self, forKey: .showsGuideLine) ?? start.showsGuideLine
+        shakesScreen = try box.decodeIfPresent(Bool.self, forKey: .shakesScreen) ?? start.shakesScreen
+        openBoard = try? box.decodeIfPresent(OpenBoard.self, forKey: .openBoard)
+        bestStreak = try box.decodeIfPresent(Int.self, forKey: .bestStreak) ?? start.bestStreak
+        startHelpersGiven = try box.decodeIfPresent(Bool.self, forKey: .startHelpersGiven) ?? start.startHelpersGiven
+    }
 
     struct OpenBoard: Codable, Equatable {
         var level: Int
@@ -38,6 +66,15 @@ enum SlurpRules {
     static let peekCost = 90
     static let freeCoins = 50
     static let midnightOpensAfterLevel = 10
+    /// GAME-DESIGN 7: Midnight Menu pays 5 coins per bowl during the run.
+    static let midnightBowlCoins = 5
+    /// GAME-DESIGN 7: every 7 Daily Bowls in a row pay 200 coins and one Chopsticks.
+    static let streakCoins = 200
+    static let streakEvery = 7
+    /// GAME-DESIGN 7: the start helpers.
+    static let startHelpers: [String: Int] = ["hint": 3, "sticks": 1, "peek": 2]
+    /// GAME-DESIGN 7: in the tutorial, levels 1 and 2 pay nothing and the win panel after level 3 pays 25.
+    static let tutorialCoins = 25
 
     enum Gift: Equatable {
         case coins(Int)
