@@ -429,8 +429,7 @@ final class SoundEngine: @unchecked Sendable {
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1024
         guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
         var isFed = false
-        var error: NSError?
-        let status = converter.convert(to: output, error: &error) { _, inputStatus in
+        let status = converter.convert(to: output, error: nil) { _, inputStatus in
             if isFed {
                 inputStatus.pointee = .endOfStream
                 return nil
