@@ -68,10 +68,12 @@ struct ShellPlayView: View {
     @State private var startedAt = Date()
 
     private let request: ShellPlayRequest
+    private let isPreview: Bool
     private let onExit: (ShellPlayExit) -> Void
 
-    init(request: ShellPlayRequest, progress: ShellProgress, onExit: @escaping (ShellPlayExit) -> Void) {
+    init(request: ShellPlayRequest, progress: ShellProgress, isPreview: Bool = false, onExit: @escaping (ShellPlayExit) -> Void) {
         self.request = request
+        self.isPreview = isPreview
         _progress = ObservedObject(wrappedValue: progress)
         _stage = StateObject(wrappedValue: ShellBoardStage(mode: request.mode))
         self.onExit = onExit
@@ -171,7 +173,12 @@ struct ShellPlayView: View {
                 onHelper: useHelper,
                 onCancelChopsticks: { setChopsticks(false) },
                 banner: {
-                    BannerSlot(level: mode.journeyLevel, width: width, height: layout.banner)
+                    if isPreview {
+                        // `-preview` has mock ads with no picture: show the prototype's grey "Ad banner" where one would be.
+                        AdBannerPlaceholder(visible: director.showsBanner(currentLevel: mode.journeyLevel))
+                    } else {
+                        BannerSlot(level: mode.journeyLevel, width: width, height: layout.banner)
+                    }
                 }
             )
         }

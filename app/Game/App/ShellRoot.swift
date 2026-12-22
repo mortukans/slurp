@@ -120,7 +120,7 @@ struct ShellRoot: View {
                     TabBar(selected: tab, onSelect: select)
                 }
         case .play(let request):
-            ShellPlayView(request: request, progress: progress, onExit: leavePlay)
+            ShellPlayView(request: request, progress: progress, isPreview: isPreview, onExit: leavePlay)
                 .id(request.id)
         case .pass:
             passPage

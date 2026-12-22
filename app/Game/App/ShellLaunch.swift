@@ -35,6 +35,8 @@ struct ShellLaunch {
             route = play(.journey(level: 26))
         case "hard":
             route = play(.journey(level: 140))
+        case "hard30":
+            route = play(.journey(level: 30))
         case "pause":
             route = play(.journey(level: 26), .pause)
         case "win":

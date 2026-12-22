@@ -3,6 +3,7 @@ tutorial
 map
 play
 hard
+hard30
 pause
 win
 fail
