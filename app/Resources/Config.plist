@@ -22,11 +22,11 @@
 	<key>ProductPrefix</key>
 	<string>lv.slurp</string>
 	<key>TermsURL</key>
-	<string>https://www.apple.com/legal/internet-services/itunes/dev/stdeula/</string>
+	<string>https://mortukans.github.io/slurp/terms.html</string>
 	<key>PrivacyURL</key>
-	<string>REPLACE_ME</string>
+	<string>https://mortukans.github.io/slurp/privacy.html</string>
 	<key>SupportEmail</key>
-	<string>REPLACE_ME</string>
+	<string>mortukans@gmail.com</string>
 	<!-- Optional. An https address of a JSON file with only the values to change. Empty: not used. -->
 	<key>RemoteConfigURL</key>
 	<string></string>
