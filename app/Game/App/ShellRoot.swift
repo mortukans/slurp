@@ -200,31 +200,23 @@ struct ShellRoot: View {
     }
 
     private var shopPage: some View {
-        SlurpShopScreen(
+        let offer = store.shopOffer
+        return SlurpShopScreen(
             coins: progress.coins,
             world: progress.world,
-            showsPass: !store.isPass,
-            showsRemoveAds: !store.isAdFree,
-            removeAdsPrice: store.products[.removeAds]?.displayPrice,
-            offers: ShopOffer.standard(
-                ids: [ProductKind.coinsSmall.rawValue, ProductKind.coinsMedium.rawValue, ProductKind.coinsLarge.rawValue],
-                prices: [
-                    store.products[.coinsSmall]?.displayPrice,
-                    store.products[.coinsMedium]?.displayPrice,
-                    store.products[.coinsLarge]?.displayPrice
-                ]
-            ),
+            showsPass: offer.showsPass,
+            showsRemoveAds: offer.showsRemoveAds,
+            removeAdsPrice: offer.removeAdsPrice,
+            offers: ShopOffer.standard(ids: offer.coinIDs, prices: offer.coinPrices),
             helpers: ShellProgress.Helper.allCases.map {
                 ShopHelperOffer(helper: $0.screenKind, owned: progress.owned($0), price: progress.price($0))
             },
             freeCoins: SlurpRules.freeCoins,
-            canWatchAd: services.config.values.ads.rewardedEnabled,
-            isBusy: store.isPurchasing,
+            canWatchAd: director.offersRewarded,
+            isBusy: offer.isBusy,
             onPass: { openPass(from: .tab(.shop), place: "shop") },
-            onBuyRemoveAds: { buy(.removeAds) },
-            onBuyCoins: { offer in
-                if let kind = ProductKind(rawValue: offer.id) { buy(kind) }
-            },
+            onBuyRemoveAds: { buy { await store.buy(.removeAds) } },
+            onBuyCoins: { item in buy { await store.buy(id: item.id) } },
             onFreeCoins: { Task { await freeCoins() } },
             onBuyHelper: { kind in
                 if progress.buyHelper(ShellProgress.Helper(kind)) {
@@ -236,6 +228,26 @@ struct ShellRoot: View {
             },
             onRestore: restore
         )
+        .overlay(alignment: .bottom) {
+            if offer.didFailToLoad { pricesFailedCard }
+        }
+    }
+
+    /// Offline or no products: one line and Try again (the screens have no slot for it, so the shell lays it on top).
+    private var pricesFailedCard: some View {
+        HStack(spacing: 12) {
+            Text(ShellText.pricesNotLoaded)
+                .font(SlurpFont.heavy(15))
+                .foregroundStyle(SlurpPalette.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            GlossyButton(L("fail.retry"), color: .green, wide: false) {
+                Task { await store.loadProducts() }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(SlurpPalette.cream))
+        .padding(.horizontal, 14)
+        .padding(.bottom, 10)
     }
 
     private func putUpKitchenThing() {
@@ -282,33 +294,27 @@ struct ShellRoot: View {
     // MARK: Pass and purchases
 
     private var passPage: some View {
-        let yearly = store.products[.passYearly]
-        let monthly = store.products[.passMonthly]
+        let offer = store.passOffer
         return PassScreen(
-            yearlyPrice: yearly?.displayPrice,
-            monthlyPrice: monthly?.displayPrice,
-            trialPeriod: store.isTrialAvailable ? yearly?.subscription?.introductoryOffer?.period.plainText : nil,
-            savePercent: ShellRoot.savePercent(yearly: yearly, monthly: monthly),
-            removeAdsPrice: store.isAdFree ? nil : store.products[.removeAds]?.displayPrice,
-            isActive: store.isPass,
-            isBusy: store.isPurchasing,
-            onSubscribe: { plan in buy(plan == .yearly ? .passYearly : .passMonthly) },
-            onRemoveAds: { buy(.removeAds) },
+            yearlyPrice: offer.yearlyPrice,
+            monthlyPrice: offer.monthlyPrice,
+            trialPeriod: offer.trialPeriod,
+            savePercent: offer.savePercent,
+            removeAdsPrice: offer.removeAdsPrice,
+            isActive: offer.isActive,
+            isBusy: offer.isBusy,
+            onSubscribe: { plan in
+                buy(closesPass: true) { await store.buy(plan == .yearly ? .passYearly : .passMonthly) }
+            },
+            onRemoveAds: { buy(closesPass: true) { await store.buy(.removeAds) } },
             onRestore: restore,
             onTerms: { open(services.appConfig.termsURL) },
             onPrivacy: { open(services.appConfig.privacyURL) },
             onClose: { route = passReturn }
         )
-    }
-
-    /// "Save n%" from the two StoreKit prices; nil while they load.
-    static func savePercent(yearly: Product?, monthly: Product?) -> Int? {
-        guard let yearly = yearly, let monthly = monthly else { return nil }
-        let year = NSDecimalNumber(decimal: yearly.price).doubleValue
-        let month = NSDecimalNumber(decimal: monthly.price).doubleValue
-        guard month > 0 else { return nil }
-        let percent = Int(((1 - year / (12 * month)) * 100).rounded(.down))
-        return percent > 0 ? percent : nil
+        .overlay(alignment: .bottom) {
+            if offer.didFailToLoad { pricesFailedCard }
+        }
     }
 
     private func openPass(from origin: ShellRoute, place: String) {
@@ -318,41 +324,34 @@ struct ShellRoot: View {
         route = .pass
     }
 
-    private func buy(_ kind: ProductKind) {
+    /// Runs a purchase and says how it went (PurchaseOutcome.message; nothing when cancelled).
+    private func buy(closesPass: Bool = false, _ purchase: @escaping () async -> PurchaseOutcome) {
         Task {
-            let outcome = await store.buy(kind)
-            if outcome == .success {
-                services.audio.play(.unlock)
-                note = kind == .passYearly || kind == .passMonthly ? L("pass.thanks") : L("toast.bought")
-                if route == .pass, kind != .coinsSmall, kind != .coinsMedium, kind != .coinsLarge {
-                    route = passReturn
-                }
-            }
+            let outcome = await purchase()
+            if outcome == .success { services.audio.play(.unlock) }
+            if let message = outcome.message { note = message }
+            if outcome == .success, closesPass, route == .pass { route = passReturn }
         }
     }
 
     private func restore() {
         Task {
-            if await store.restore() {
-                note = L("toast.restored")
-            }
+            let outcome = await store.restorePurchases()
+            note = outcome.message
         }
     }
 
     // MARK: Rewarded
 
     private func freeCoins() async {
-        // ADAPTER: there is no "free_coins" RewardedPlacement in GameKitLite yet; the money agent may add one.
-        switch await services.watchRewarded(.doubleCoins) {
-        case .earned:
-            services.economy.addCoins(SlurpRules.freeCoins, source: "free_coins")
-            services.audio.play(.coin)
-            note = L("toast.coins", ["n": SlurpRules.freeCoins])
-        case .closedEarly:
-            note = ShellText.closedEarly
-        case .notAvailable:
-            note = ShellText.noAd
+        let outcome = await services.watchRewarded(.shopFreeCoins)
+        guard outcome == .earned else {
+            note = outcome.message
+            return
         }
+        services.economy.addCoins(SlurpRules.freeCoins, source: "free_coins")
+        services.audio.play(.coin)
+        note = L("toast.coins", ["n": SlurpRules.freeCoins])
     }
 
     private func takeGift(times: Int) {
@@ -364,34 +363,29 @@ struct ShellRoot: View {
     }
 
     private func takeGiftTwice() async {
-        switch await services.watchRewarded(.dailyGiftDouble) {
-        case .earned:
-            takeGift(times: 2)
-        case .closedEarly:
-            note = ShellText.closedEarly
-        case .notAvailable:
-            note = ShellText.noAd
+        let outcome = await services.watchRewarded(.dailyGiftDouble)
+        guard outcome == .earned else {
+            note = outcome.message
+            return
         }
+        takeGift(times: 2)
     }
 
     private func tryOn(_ skin: SkinTryScreen.Skin) async {
-        switch await services.watchRewarded(.skinTryOut) {
-        case .earned:
-            sheet = nil
-            var request = ShellPlayRequest(mode: .journey(level: progress.playLevel))
-            switch skin {
-            case .rim(let id, _): request.trialRim = id
-            case .hat(let id): request.trialHat = id
-            }
-            note = L("toast.trial")
-            route = .play(request)
-        case .closedEarly:
-            note = ShellText.closedEarly
-        case .notAvailable:
-            note = ShellText.noAd
+        let outcome = await services.watchRewarded(.skinTryOut)
+        guard outcome == .earned else {
+            note = outcome.message
+            return
         }
+        sheet = nil
+        var request = ShellPlayRequest(mode: .journey(level: progress.playLevel))
+        switch skin {
+        case .rim(let id, _): request.trialRim = id
+        case .hat(let id): request.trialHat = id
+        }
+        note = L("toast.trial")
+        route = .play(request)
     }
-
     // MARK: Pop-ups
 
     @ViewBuilder
@@ -436,7 +430,7 @@ struct ShellRoot: View {
             SkinTryScreen(
                 skin: skin,
                 coinsMissing: missing,
-                canWatchAd: services.config.values.ads.rewardedEnabled,
+                canWatchAd: director.offersRewarded,
                 onTry: { Task { await tryOn(skin) } },
                 onGetCoins: {
                     self.sheet = nil

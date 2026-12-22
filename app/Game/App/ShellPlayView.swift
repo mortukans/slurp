@@ -27,7 +27,7 @@ enum ShellPlayExit {
 
 /// The play screen: place backdrop, the SpriteKit bowl, PlayChrome (or the tutorial overlay), and the panels
 /// win / fail / pause / rule card / helper refill / Midnight Menu end. Keeps GameKitLite PlayScreen's order of
-/// calls for ads, consent and the rating request: board celebrates, AdDirector.levelEnded, consent, then the panel.
+/// calls for ads, consent and the rating request: board celebrates, AdDirector.levelWon / failLeft / endlessRunEnded, consent, then the panel.
 struct ShellPlayView: View {
     private enum Overlay: Equatable {
         case none
@@ -214,7 +214,7 @@ struct ShellPlayView: View {
                 paintingProgress: info.paintingProgress,
                 coins: info.coins,
                 newPlace: info.newPlace,
-                canDouble: info.coins > 0 && !didDouble && !isTutorial,
+                canDouble: info.coins > 0 && !didDouble && !isTutorial && director.offersRewarded,
                 onDouble: { Task { await doubleCoins(info.coins) } },
                 onNext: { onExit(info.next.exit) }
             )
@@ -232,7 +232,7 @@ struct ShellPlayView: View {
             HelperRefillScreen(
                 helper: helper.screenKind,
                 price: progress.price(helper),
-                canWatchAd: services.config.values.ads.rewardedEnabled,
+                canWatchAd: director.offersRewarded,
                 onWatchAd: { Task { await refillByAd(helper) } },
                 onBuy: {
                     if progress.buyHelper(helper) {
@@ -367,16 +367,14 @@ struct ShellPlayView: View {
         isBusy = true
         defer { isBusy = false }
         let placement: RewardedPlacement = helper == .hint ? .hint : .booster
-        switch await services.watchRewarded(placement) {
-        case .earned:
-            progress.grantHelper(helper)
-            services.audio.play(.unlock)
-            overlay = .none
-        case .closedEarly:
-            note = ShellText.closedEarly
-        case .notAvailable:
-            note = ShellText.noAd
+        let outcome = await services.watchRewarded(placement)
+        guard outcome == .earned else {
+            note = outcome.message
+            return
         }
+        progress.grantHelper(helper)
+        services.audio.play(.unlock)
+        overlay = .none
     }
 
     // MARK: End of a board
@@ -414,13 +412,13 @@ struct ShellPlayView: View {
                 rim: progress.rim(for: .lanternRamen), paintingProgress: nil, newPlace: nil, next: .map))
         case .journey(let level):
             let result = progress.recordJourneyWin(level: level, stars: stars)
-            let sawAd = await director.levelEnded(.levelWon, level: level)
+            let sawAd = await director.levelWon(level: level)
             await services.askConsentIfDue(currentLevel: level)
             overlay = .win(winInfo(level: level, stars: stars, coins: result.coins, isFirst: result.isFirst))
             askForReviewIfRight(level: level, stars: stars, sawAd: sawAd)
         case .daily:
             let coins = progress.recordDailyWin(stars: stars)
-            _ = await director.levelEnded(.levelWon, level: nil)
+            await director.levelWon(level: nil)
             await services.askConsentIfDue(currentLevel: nil)
             overlay = .win(WinInfo(
                 stars: stars, title: nil, coins: coins, painting: stage.level?.picture ?? 0,
@@ -484,10 +482,11 @@ struct ShellPlayView: View {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
-        switch await services.watchRewarded(revivePlacement) {
-        case .earned: revive()
-        case .closedEarly: note = ShellText.closedEarly
-        case .notAvailable: note = ShellText.noAd
+        let outcome = await services.watchRewarded(revivePlacement)
+        if outcome == .earned {
+            revive()
+        } else {
+            note = outcome.message
         }
     }
 
@@ -512,7 +511,7 @@ struct ShellPlayView: View {
         let seconds = max(0, Int(Date().timeIntervalSince(startedAt)))
         services.analytics.log(.levelFailed(mode: mode.analyticsName, level: mode.journeyLevel ?? 0, seconds: seconds))
         overlay = .waiting
-        _ = await director.levelEnded(.levelFailed, level: mode.journeyLevel)
+        await director.failLeft(level: mode.journeyLevel)
         await services.askConsentIfDue(currentLevel: nil)
         if retry {
             onExit(.play(ShellPlayRequest(mode: mode, trialRim: request.trialRim, trialHat: request.trialHat)))
@@ -527,7 +526,7 @@ struct ShellPlayView: View {
     private func endMidnightRun() async {
         let result = progress.finishMidnightRun(slurped: stage.runScore, bowls: stage.emptied)
         overlay = .waiting
-        _ = await director.levelEnded(.endlessGameOver, level: nil)
+        await director.endlessRunEnded()
         await services.askConsentIfDue(currentLevel: nil)
         overlay = .midnightOver(result)
     }
@@ -536,17 +535,15 @@ struct ShellPlayView: View {
         guard !isBusy, !didDouble else { return }
         isBusy = true
         defer { isBusy = false }
-        switch await services.watchRewarded(.doubleCoins) {
-        case .earned:
-            didDouble = true
-            services.economy.addCoins(amount, source: "double_coins")
-            services.audio.play(.coin)
-            note = L("toast.coins", ["n": amount])
-        case .closedEarly:
-            note = ShellText.closedEarly
-        case .notAvailable:
-            note = ShellText.noAd
+        let outcome = await services.watchRewarded(.doubleCoins)
+        guard outcome == .earned else {
+            note = outcome.message
+            return
         }
+        didDouble = true
+        services.economy.addCoins(amount, source: "double_coins")
+        services.audio.play(.coin)
+        note = L("toast.coins", ["n": amount])
     }
 
     private func askForReviewIfRight(level: Int, stars: Int, sawAd: Bool) {
@@ -588,8 +585,7 @@ extension ShellPlayExit {
     }
 }
 
-/// Texts the design has no key for yet. They come from GameKitLite's PlayScreen; the lead may move them to strings.en.json.
+/// Texts the design has no key for yet; the lead may move them to strings.en.json.
 enum ShellText {
-    static let noAd = "No ad is available right now."
-    static let closedEarly = "The ad was closed early, so there is no reward."
+    static let pricesNotLoaded = "Prices could not be loaded."
 }
