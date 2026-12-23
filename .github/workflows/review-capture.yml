@@ -36,14 +36,15 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 175
     env:
-      OUT: ${{ runner.temp }}/review-r01
-      DD: ${{ runner.temp }}/dd
       BUNDLE: lv.slurp.app
     steps:
       - uses: actions/checkout@v4
 
       - name: Runner + Xcode
         run: |
+          echo "OUT=$RUNNER_TEMP/review-r01" >> "$GITHUB_ENV"
+          echo "DD=$RUNNER_TEMP/dd" >> "$GITHUB_ENV"
+          OUT=$RUNNER_TEMP/review-r01
           X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           [ -z "$X" ] && X=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
           sudo xcode-select -s "$X"
