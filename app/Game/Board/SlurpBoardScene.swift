@@ -293,6 +293,9 @@ final class SlurpBoardScene: SKScene {
         view.isMultipleTouchEnabled = true
         ignoreTouchesBriefly()
         guard !isBuilt else { return }
+        // C01-24/26: take the view's real size before the first build, so the board is not painted once at the
+        // stage's guess (390 x 520) and again at once at the real size (measured: 3 builds per level open).
+        if view.bounds.width > 20, view.bounds.height > 20 { size = view.bounds.size }
         isBuilt = true
         enteredAt = now
         addChild(shaker)
@@ -316,14 +319,25 @@ final class SlurpBoardScene: SKScene {
 
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)
-        guard isBuilt, size != oldSize else { return }
-        rebuild()
-        // The view got its real size just after the board appeared: `rebuild` threw the pouring noodles away.
-        if moves == 0, now - enteredAt < 0.7 {
-            hasEntered = false
-            playIntro()
+        guard isBuilt, abs(size.width - oldSize.width) >= 1 || abs(size.height - oldSize.height) >= 1 else { return }
+        // C01-24: several size changes in one layout pass (SwiftUI settles in steps) cost one build, at the last size.
+        guard !isRebuildPending else { return }
+        isRebuildPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.isRebuildPending = false
+            guard self.size != self.builtSize else { return }
+            self.rebuild()
+            // The view got its real size just after the board appeared: `rebuild` threw the pouring noodles away.
+            if self.moves == 0, self.now - self.enteredAt < 0.7 {
+                self.hasEntered = false
+                self.playIntro()
+            }
         }
     }
+    private var isRebuildPending = false
+    /// The size of the last finished build.
+    private var builtSize = CGSize.zero
 
     // MARK: Coordinates. Cells have y down as in the engine, SpriteKit has y up.
 
@@ -390,6 +404,7 @@ final class SlurpBoardScene: SKScene {
 
     func rebuild() {
         guard size.width > 20, size.height > 20 else { return }
+        builtSize = size
         #if DEBUG
         // C01-24: how long building the board takes on the main thread (bowl and noodles painted twice).
         let perfStart = CACurrentMediaTime()
