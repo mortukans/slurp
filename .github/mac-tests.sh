@@ -367,6 +367,29 @@ EOF2
   done
   ;;
 
+c01extra)
+  # C01 RETEST: films of a Hard level, Midnight Menu and Daily Bowl, the menus and shop (preview), and the start of
+  # levels 26 and 300 (RETEST A10, compare with the prototype).
+  logstart
+  record 04-hard-level SlurpUITests/RecordTests/test04HardLevel "" 400
+  record 06-modes SlurpUITests/RecordTests/test06Modes "" 500
+  record 07-all-menus SlurpUITests/RecordTests/test07AllMenus "" 500
+  for lv in 26 300; do
+    xcrun simctl terminate "$U390" $BUNDLE >/dev/null 2>&1 || true
+    sleep 2
+    xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/level-$lv-start.mp4" > "$RAW/level-$lv-start.rec.txt" 2>&1 &
+    RP=$!
+    sleep 2
+    now > "$RAW/level-$lv-start.start"
+    xcrun simctl launch "$U390" $BUNDLE -preview -screen board -level $lv >/dev/null
+    sleep 10
+    kill -INT $RP 2>/dev/null; wait $RP 2>/dev/null
+    ffmpeg -v error -y -i "$RAW/level-$lv-start.mp4" -vf scale=720:-2 -crf 26 "$OUT/video/level-$lv-start.mp4" || true
+  done
+  stamp "c01extra recordings done"
+  finish_recordings "C01 extra: preview films (hard level, modes, menus) and level starts"
+  ;;
+
 smoke)
   shot "$U390" 390 03_map -preview -screen map
   xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/smoke.mp4" > /dev/null 2>&1 &
