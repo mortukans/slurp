@@ -56,9 +56,20 @@ final class ShellBoardStage: ObservableObject {
 
     var onEvent: ((Event) -> Void)?
     var onMove: (() -> Void)?
+    /// The helper really did something (hint shown, noodle lifted, peek started): count it down now.
+    var onHelperUsed: ((ShellProgress.Helper) -> Void)?
+
+    /// Set before `load`: the player's rim ("auto" or a tokens.json rim id), the settings and Reduce Motion.
+    struct Look {
+        var rim = "auto"
+        var showsGuide = true
+        var reduceMotion = false
+    }
+    var look = Look()
 
     let mode: ShellPlayMode
     private var audio: AudioManager?
+    private var haptics: Haptics?
     private var factory: BoardFactory?
     private var size = CGSize(width: 390, height: 520)
     private var mouthLift: CGFloat = 44
@@ -68,9 +79,10 @@ final class ShellBoardStage: ObservableObject {
         self.mode = mode
     }
 
-    func load(audio: AudioManager, journey: (Int) -> SlurpLevel?) async {
+    func load(audio: AudioManager, haptics: Haptics, journey: (Int) -> SlurpLevel?) async {
         guard scene == nil, !failedToLoad else { return }
         self.audio = audio
+        self.haptics = haptics
         do {
             switch mode {
             case .tutorial(let step):
@@ -109,21 +121,30 @@ final class ShellBoardStage: ObservableObject {
     private func show(_ level: SlurpLevel, world: Int, hearts: Int) throws {
         let scene = SlurpBoardScene(level: level, world: world, look: try SlurpLook.load(), hearts: hearts)
         scene.size = size
-        // Clear, over PlayBackdrop. (An SKScene is grey unless told otherwise.)
-        scene.backgroundColor = .clear
+        scene.bowlStyle = look.rim == "auto" ? nil : BowlStyle.named(look.rim)
+        scene.showsGuide = look.showsGuide
+        scene.reduceMotion = look.reduceMotion
         self.level = level
         place = SlurpPlace(rawValue: world) ?? .lanternRamen
         self.hearts = hearts
         noodlesLeft = level.noodles.count
         udo = "idle"
         let total = level.noodles.count
-        scene.onSound = { [weak self] name in self?.audio?.play(SoundName(name)) }
+        scene.onSound = { [weak self] name in self?.playSound(name) }
+        scene.onHaptic = { [weak self] buzz in self?.buzz(buzz) }
+        scene.onHelperUsed = { [weak self] helper in
+            switch helper {
+            case .hint: self?.onHelperUsed?(.hint)
+            case .chopsticks: self?.onHelperUsed?(.sticks)
+            case .peek: self?.onHelperUsed?(.peek)
+            }
+        }
         scene.onHearts = { [weak self] value in self?.hearts = value }
         scene.onNoodlesLeft = { [weak self] value in self?.noodlesLeft = value }
-        scene.onMove = { [weak self] in self?.onMove?() }
+        scene.onMove = { [weak self] _ in self?.onMove?() }
         scene.onUdo = { [weak self] name in self?.udo = name }
         scene.onMessage = { [weak self] kind, number in self?.say(kind, number) }
-        scene.onLose = { [weak self] left in
+        scene.onFail = { [weak self] left in
             guard let self = self else { return }
             self.onEvent?(.lost(left: left))
         }
@@ -174,11 +195,32 @@ final class ShellBoardStage: ObservableObject {
         scene?.showHint() ?? false
     }
 
-    /// Chopsticks on or off. `used` runs once a noodle was really lifted.
-    func setChopsticks(_ on: Bool, used: @escaping () -> Void) {
-        guard let scene = scene else { return }
-        scene.onToolUsed = { _ in used() }
-        scene.tool = on ? .chopsticks : .tap
+    /// True when Peek started (only then is one used up, through onHelperUsed).
+    func showPeek() -> Bool {
+        scene?.showPeek() ?? false
+    }
+
+    /// Chopsticks on or off; onHelperUsed(.sticks) comes when a noodle was really lifted.
+    func setChopsticks(_ on: Bool) {
+        scene?.setChopsticks(on)
+    }
+
+    /// ADAPTER (one place): the board's sound names to AudioManager. The feel agent may change AudioManager.
+    private func playSound(_ name: String) {
+        audio?.play(SoundName(name))
+    }
+
+    /// ADAPTER (one place): the board's haptic kinds to Haptics (GAME-DESIGN 11: slurp light, bonk medium,
+    /// ice soft, burn rigid, win success). The feel agent may change Haptics.
+    private func buzz(_ kind: SlurpBoardScene.Buzz) {
+        guard let haptics = haptics else { return }
+        switch kind {
+        case .tap, .slurp: haptics.tap()
+        case .bump: haptics.thump()
+        case .burn: haptics.boom()
+        case .frozen: haptics.tick()
+        case .win: haptics.success()
+        }
     }
 
     private func say(_ kind: String, _ number: Int) {
@@ -196,7 +238,7 @@ final class ShellBoardStage: ObservableObject {
     }
 }
 
-/// The SpriteKit bowl, sized by its parent.
+/// The SpriteKit bowl, sized by its parent, in the board agent's own SKView host (BoardSceneView).
 struct ShellBoardView: View {
     @ObservedObject var stage: ShellBoardStage
     let isPaused: Bool
@@ -205,14 +247,11 @@ struct ShellBoardView: View {
     var body: some View {
         GeometryReader { proxy in
             if let scene = stage.scene {
-                // Clear scene over PlayBackdrop. (The earlier grey came from SKScene's default grey background, not the SKView.)
-                SpriteView(scene: scene, options: [.ignoresSiblingOrder, .allowsTransparency])
-                    .id(ObjectIdentifier(scene))
-                    .onAppear {
-                        scene.isPaused = isPaused
-                        stage.layout(in: proxy.size, mouthLift: mouthLift)
-                    }
+                // The scene draws the place's table under the bowl (drawsTable); the colour only shows at the edges.
+                BoardSceneView(scene: scene, isPaused: isPaused, background: UIColor(SlurpPalette.night))
+                    .onAppear { stage.layout(in: proxy.size, mouthLift: mouthLift) }
                     .onChange(of: proxy.size) { _, size in stage.layout(in: size, mouthLift: mouthLift) }
+                    .onChange(of: ObjectIdentifier(scene)) { _, _ in stage.layout(in: proxy.size, mouthLift: mouthLift) }
             } else if stage.failedToLoad {
                 PanelText("This bowl could not be opened.")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

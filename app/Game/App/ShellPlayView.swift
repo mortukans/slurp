@@ -56,6 +56,7 @@ struct ShellPlayView: View {
     @EnvironmentObject private var director: AdDirector
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.requestReview) private var requestReview
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ObservedObject private var progress: ShellProgress
     @StateObject private var stage: ShellBoardStage
@@ -96,7 +97,7 @@ struct ShellPlayView: View {
             ZStack {
                 PlayBackdrop(place: stage.place)
 
-                ShellBoardView(stage: stage, isPaused: isBoardPaused, mouthLift: layout.udo * 0.35)
+                ShellBoardView(stage: stage, isPaused: isBoardPaused, mouthLift: layout.udo * 0.32)
                     .padding(layout.boardInsets())
 
                 chrome(layout: layout, width: proxy.size.width)
@@ -303,7 +304,15 @@ struct ShellPlayView: View {
         if case .tutorial(let step) = mode {
             services.analytics.log(.tutorialStep(step))
         }
-        await stage.load(audio: services.audio, journey: { progress.level($0) })
+        stage.onHelperUsed = { helper in helperUsed(helper) }
+        let settings = progress.settingsValues
+        stage.look = ShellBoardStage.Look(
+            rim: request.trialRim ?? progress.progress.rim,
+            showsGuide: settings.guideLine,
+            // Screen shake off is the game's own Reduce Motion (SlurpSettingsValues.screenShake).
+            reduceMotion: reduceMotion || !settings.screenShake
+        )
+        await stage.load(audio: services.audio, haptics: services.haptics, journey: { progress.level($0) })
 
         switch request.preset {
         case .none:
@@ -340,26 +349,25 @@ struct ShellPlayView: View {
             overlay = .refill(helper)
             return
         }
-        let level = mode.journeyLevel ?? 0
+        // Helpers are counted down in helperUsed, which the board calls only when the helper really did something.
         switch helper {
         case .hint:
-            if stage.showHint() { progress.useHint(level: level) }
+            _ = stage.showHint()
         case .sticks:
             setChopsticks(!chopsticksOn)
         case .peek:
-            // PORT (board agent): Peek is not in SlurpBoardScene yet (guide() in play.js). Nothing is used up.
-            note = L("toast.soon")
+            if stage.showPeek() { services.audio.play(.hint) }
         }
     }
 
     private func setChopsticks(_ on: Bool) {
         chopsticksOn = on
-        let level = mode.journeyLevel ?? 0
-        stage.setChopsticks(on) {
-            progress.useHelper(.sticks, level: level)
-            chopsticksOn = false
-            stage.setChopsticks(false) {}
-        }
+        stage.setChopsticks(on)
+    }
+
+    private func helperUsed(_ helper: ShellProgress.Helper) {
+        progress.useHelper(helper, level: mode.journeyLevel ?? 0)
+        if helper == .sticks { setChopsticks(false) }
     }
 
     private func refillByAd(_ helper: ShellProgress.Helper) async {
