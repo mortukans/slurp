@@ -137,8 +137,11 @@ struct GlossyButton: View {
     private let wide: Bool
     private let minHeight: CGFloat?
     private let fontSize: CGFloat?
+    private let accessibility: String?
     private let action: () -> Void
 
+    /// - Parameter accessibilityLabel: what VoiceOver reads instead of title and subtitle
+    ///   (for a bare price like "90" with the coin icon: "90 coins").
     init(
         _ title: String,
         subtitle: String? = nil,
@@ -148,6 +151,7 @@ struct GlossyButton: View {
         wide: Bool = true,
         minHeight: CGFloat? = nil,
         fontSize: CGFloat? = nil,
+        accessibilityLabel: String? = nil,
         action: @escaping () -> Void
     ) {
         self.title = title
@@ -158,6 +162,7 @@ struct GlossyButton: View {
         self.wide = wide
         self.minHeight = minHeight
         self.fontSize = fontSize
+        self.accessibility = accessibilityLabel
         self.action = action
     }
 
@@ -171,6 +176,7 @@ struct GlossyButton: View {
                     SlurpImage(icon)
                         .frame(width: iconSize, height: iconSize)
                         .shadow(color: Color(hex: 0x28061E, opacity: 0.42), radius: 0, x: 0, y: 1.7)
+                        .accessibilityHidden(true)
                 }
                 VStack(spacing: 0) {
                     Text(title)
@@ -182,7 +188,7 @@ struct GlossyButton: View {
             }
         }
         .buttonStyle(GlossyStyle(color: isEnabled ? color : .grey, size: size, wide: wide, minHeight: minHeight, fontSize: fontSize))
-        .accessibilityLabel(subtitle.map { "\(title), \($0)" } ?? title)
+        .accessibilityLabel(accessibility ?? subtitle.map { "\(title), \($0)" } ?? title)
     }
 
     private var iconSize: CGFloat {
@@ -226,7 +232,21 @@ struct GlossyIconButton: View {
         }
         .buttonStyle(IconStyle(color: color, radius: size * 0.37))
         .frame(minWidth: 44, minHeight: 44)
-        .accessibilityLabel(accessibility ?? icon)
+        .accessibilityLabel(accessibility ?? GlossyIconButton.spokenName(icon))
+    }
+
+    /// VoiceOver names of the kit's icons when the caller gives none.
+    private static func spokenName(_ icon: String) -> String {
+        switch icon {
+        case SlurpIcon.close: return L("ad.close")
+        case SlurpIcon.pause: return slurpA11y("a11y.pause", "Pause")
+        case SlurpIcon.play: return L("pause.resume")
+        case SlurpIcon.restart: return L("pause.restart")
+        case SlurpIcon.home: return L("pause.home")
+        case SlurpIcon.back: return slurpA11y("a11y.back", "Back")
+        case SlurpIcon.video: return L("ad.reward")
+        default: return icon
+        }
     }
 
     private struct IconStyle: ButtonStyle {
@@ -257,7 +277,7 @@ struct GlossyIconButton: View {
             HStack(spacing: 20) {
                 GlossyIconButton(icon: SlurpIcon.pause) {}
                 GlossyIconButton(icon: SlurpIcon.close, color: .red, size: 46) {}
-                GlossyButton("Off", wide: false) {}.disabled(true)
+                GlossyButton(L("set.off"), wide: false) {}.disabled(true)
             }
         }
         .padding(20)

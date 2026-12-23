@@ -159,6 +159,7 @@ struct BowlsScreen: View {
                 }
             }
         }
+        .dynamicTypeSize(...SlurpTypeCap.page)
     }
 
     // MARK: Paintings
@@ -257,6 +258,7 @@ struct ScrSkinFooter: View {
                 Image(systemName: "checkmark")
                     .font(.system(size: 15, weight: .black))
                     .foregroundStyle(ScrColor.herb)
+                    .accessibilityHidden(true)
                 Text(L("album.used"))
                     .font(SlurpFont.heavy(16))
                     .foregroundStyle(ScrColor.herbDark)
@@ -265,16 +267,16 @@ struct ScrSkinFooter: View {
         case .owned:
             ScrGlossyButton(title: L("album.use"), color: .green, fontSize: 17, height: 46, action: action)
         case .price(let price):
-            ScrGlossyButton(title: "\(price)", color: .amber, icon: "coin", fontSize: 17, height: 46, action: action)
-                .accessibilityLabel("\(price) \(L("shop.coins"))")
+            ScrGlossyButton(title: "\(price)", color: .amber, icon: "coin", fontSize: 17, height: 46,
+                            spokenLabel: L("gift.coins", ["n": price]), action: action)
         case .level(let level):
             Text(scrL("home.level", ["n": level]))
                 .font(SlurpFont.heavy(15))
                 .foregroundStyle(ScrColor.textSoft)
                 .frame(height: 46)
         case .passOnly:
-            ScrGlossyButton(title: L("album.passs"), color: .plum, icon: "crown", fontSize: 16, height: 46, action: onPass)
-                .accessibilityLabel(L("album.pass"))
+            ScrGlossyButton(title: L("album.passs"), color: .plum, icon: "crown", fontSize: 16, height: 46,
+                            spokenLabel: L("album.pass"), action: onPass)
         }
     }
 }

@@ -90,6 +90,8 @@ struct DailyBowlScreen: View {
                             Text("\(day.dayOfMonth)")
                                 .font(SlurpFont.heavy(15))
                                 .italic()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
                                 .foregroundStyle(ScrColor.hex(0x6D3F4C))
                         }
                         if day.isToday {
@@ -101,7 +103,7 @@ struct DailyBowlScreen: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(day.weekday) \(day.dayOfMonth)")
-                .accessibilityValue(day.isDone ? L("daily.done") : "")
+                .accessibilityValue(day.isDone ? slurpA11y("a11y.done", "Done") : "")
                 .accessibilityAddTraits(day.isToday ? .isSelected : [])
             }
         }

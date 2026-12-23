@@ -105,6 +105,7 @@ struct DailyGiftScreen: View {
         .opacity(isTaken ? 0.55 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(scrL("gift.day", ["n": i + 1])), \(accessibilityAmount(gift))")
+        .accessibilityValue(isTaken ? slurpA11y("a11y.taken", "Taken") : "")
         .accessibilityAddTraits(isNow ? .isSelected : [])
     }
 

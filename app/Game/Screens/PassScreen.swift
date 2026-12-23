@@ -85,6 +85,7 @@ struct PassScreen: View {
                                     .scaledToFit()
                                     .frame(width: udo)
                                     .offset(y: -udo * 0.375)
+                                    .accessibilityHidden(true)
                             }
                             .padding(.top, (height < 740 ? 8 : 16) + udo * 0.5)
                             .padding(.bottom, -10)
@@ -95,12 +96,12 @@ struct PassScreen: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 12)
                 }
-                GlossyIconButton(icon: "xmark", color: .plum, size: 46, action: onClose)
-                    .accessibilityLabel(L("ad.close"))
+                GlossyIconButton(icon: SlurpIcon.close, color: .plum, size: 46, accessibilityLabel: L("ad.close"), action: onClose)
                     .padding(.leading, 12)
                     .padding(.top, 6)
             }
         }
+        .dynamicTypeSize(...SlurpTypeCap.page)
     }
 
     @ViewBuilder

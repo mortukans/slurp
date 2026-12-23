@@ -51,8 +51,7 @@ struct HelperRefillScreen: View {
                 if canWatchAd {
                     GlossyButton(L("refill.ad"), color: .teal, icon: "video.fill", action: onWatchAd)
                 }
-                GlossyButton("\(price)", color: .amber, icon: "coin", action: onBuy)
-                    .accessibilityLabel(scrL("fail.revive.coins", ["n": price]))
+                GlossyButton("\(price)", color: .amber, icon: "coin", accessibilityLabel: scrL("fail.revive.coins", ["n": price]), action: onBuy)
             }
         }
     }

@@ -34,6 +34,7 @@ struct SlurpSplashView: View {
                     .frame(width: size.width + safe.leading + safe.trailing, height: height)
                     .clipped()
                     .offset(y: -safe.top)
+                    .accessibilityHidden(true)
 
                 Image("logo")
                     .resizable()
@@ -72,6 +73,7 @@ struct SlurpSplashView: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { onStart() }
+        .dynamicTypeSize(...SlurpTypeCap.tight)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.spring(response: 0.7, dampingFraction: 0.55)) { logoIn = true }
@@ -90,6 +92,7 @@ struct SlurpSplashView: View {
                 .frame(width: width)
                 .padding(.top, width * 0.31)
                 .slurpPulse(period: 2.4, amount: 0.03)
+                .accessibilityHidden(true)
         }
         .frame(width: width, height: width * 1.05, alignment: .top)
     }

@@ -136,6 +136,7 @@ targets:
     platform: iOS
     sources:
       - path: GameKitLite/Sources/Core      # pure logic, compiled straight into the tests: no app needed
+      - path: GameKitLite/Sources/Feel/SoundCatalog.swift   # feel: sound/haptic event table (Foundation only)
       - path: GameKitLite/Tests
       - path: Game/Rules
       - path: Game/Progress                 # progress model (pure Swift), tested in GameTests/Progress*

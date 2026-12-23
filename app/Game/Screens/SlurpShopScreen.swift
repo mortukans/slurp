@@ -94,6 +94,7 @@ struct SlurpShopScreen: View {
                 }
             }
         }
+        .dynamicTypeSize(...SlurpTypeCap.page)
     }
 
     // MARK: Cards
@@ -202,9 +203,9 @@ struct SlurpShopScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             ScrGlossyButton(title: "+\(freeCoins)", color: .teal, systemIcon: "video.fill", fontSize: 18, height: 48,
-                            radius: 19, horizontalPadding: 16, fillsWidth: false, action: onFreeCoins)
+                            radius: 19, horizontalPadding: 16, fillsWidth: false,
+                            spokenLabel: L("toast.coins", ["n": freeCoins]), action: onFreeCoins)
                 .fixedSize()
-                .accessibilityLabel(L("shop.free.text"))
         }
         .scrCard()
         .accessibilityElement(children: .contain)
@@ -216,19 +217,21 @@ struct SlurpShopScreen: View {
         VStack(spacing: 4) {
             ScrCoinStack(size: offer.size)
                 .frame(width: 84, height: 66)
-            Text("\(offer.coins)")
-                .font(SlurpFont.display(17))
-                .foregroundStyle(ScrColor.text)
-            Text(offer.name)
-                .font(SlurpFont.body(14))
-                .foregroundStyle(ScrColor.textSoft)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            Group {
+                Text("\(offer.coins)")
+                    .font(SlurpFont.display(17))
+                    .foregroundStyle(ScrColor.text)
+                Text(offer.name)
+                    .font(SlurpFont.body(14))
+                    .foregroundStyle(ScrColor.textSoft)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .accessibilityHidden(true)
             Spacer(minLength: 2)
             ScrGlossyButton(title: offer.price ?? "…", color: .green, fontSize: 16, height: 46, radius: 17,
-                            horizontalPadding: 6, action: { onBuyCoins(offer) })
+                            horizontalPadding: 6, spokenLabel: packLabel(offer), action: { onBuyCoins(offer) })
                 .disabled(offer.price == nil || isBusy)
-                .accessibilityLabel("\(offer.coins) \(L("shop.coins")), \(offer.price ?? "")")
         }
         .padding(.horizontal, 6)
         .padding(.top, 12)
@@ -255,8 +258,17 @@ struct SlurpShopScreen: View {
                     .padding(.vertical, 3)
                     .background(Capsule().fill(ScrColor.badgeRed))
                     .offset(y: -12)
+                    .accessibilityHidden(true)
             }
         }
+    }
+
+    /// "Full pot, 4000 coins, Best value, €9.99".
+    private func packLabel(_ offer: ShopOffer) -> String {
+        var parts = [offer.name, L("gift.coins", ["n": offer.coins])]
+        if offer.isBestValue { parts.append(L("shop.best")) }
+        if let price = offer.price { parts.append(price) }
+        return parts.joined(separator: ", ")
     }
 
     private func helperTile(_ offer: ShopHelperOffer) -> some View {
@@ -266,19 +278,23 @@ struct SlurpShopScreen: View {
                 .scaledToFit()
                 .frame(width: 74, height: 58)
                 .accessibilityHidden(true)
-            Text(offer.helper.title)
-                .font(SlurpFont.display(15))
-                .foregroundStyle(ScrColor.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(scrL("shop.have", ["n": offer.owned]))
-                .font(SlurpFont.body(13.5))
-                .foregroundStyle(ScrColor.textSoft)
+            Group {
+                Text(offer.helper.title)
+                    .font(SlurpFont.display(15))
+                    .foregroundStyle(ScrColor.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(scrL("shop.have", ["n": offer.owned]))
+                    .font(SlurpFont.body(13.5))
+                    .foregroundStyle(ScrColor.textSoft)
+            }
+            .accessibilityHidden(true)
             Spacer(minLength: 2)
             ScrGlossyButton(title: "\(offer.price)", color: .amber, icon: "coin", fontSize: 16, height: 46, radius: 17,
-                            horizontalPadding: 6, action: { onBuyHelper(offer.helper) })
+                            horizontalPadding: 6,
+                            spokenLabel: "\(offer.helper.title), \(scrL("shop.have", ["n": offer.owned])), \(L("gift.coins", ["n": offer.price]))",
+                            action: { onBuyHelper(offer.helper) })
                 .disabled(isBusy)
-                .accessibilityLabel("\(offer.helper.title), \(offer.price) \(L("shop.coins"))")
         }
         .padding(.horizontal, 6)
         .padding(.top, 12)
