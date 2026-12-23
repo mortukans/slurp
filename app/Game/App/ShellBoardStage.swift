@@ -56,6 +56,15 @@ final class ShellBoardStage: ObservableObject {
     /// Midnight Menu: the bowl being played (1-based) and bowls emptied in this run.
     @Published private(set) var bowl = 1
     @Published private(set) var emptied = 0
+    /// C01-23: one VoiceOver button per tappable noodle. Stays empty while VoiceOver is off.
+    @Published private(set) var voiceOverNoodles: [SlurpBoardScene.NoodleFacts] = []
+    /// Set by ShellBoardView from the environment; off means no list, no announcements, no cost.
+    var voiceOver = false {
+        didSet {
+            guard voiceOver != oldValue else { return }
+            refreshVoiceOver()
+        }
+    }
 
     var onEvent: ((Event) -> Void)?
     /// Called in the same moment as the winning tap, before any animation: book the win here. `onEvent(.won)`
@@ -85,6 +94,11 @@ final class ShellBoardStage: ObservableObject {
     private var messageTask: Task<Void, Never>?
     private var coachTask: Task<Void, Never>?
     private var udoTask: Task<Void, Never>?
+    private var voiceOverTask: Task<Void, Never>?
+    /// The board as it was before the last move, to tell a slurp from a bump for VoiceOver.
+    private var lastLeft = 0
+    private var lastMistakes = 0
+    private var lastBurned = 0
     /// The rim of the board being played, with a one-level trial on top.
     private(set) var rim = "lantern"
     /// The painting under the broth: from the level file; by the day for the Daily Bowl, by the bowl for Midnight Menu.
@@ -172,6 +186,7 @@ final class ShellBoardStage: ObservableObject {
         noodlesLeft = scene.state.left
         isOver = scene.state.status != .play
         isBowlCounted = false
+        rememberForVoiceOver(scene.state)
         scene.onSound = { [weak self] name in self?.playSound(name) }
         scene.onHaptic = { [weak self] buzz in self?.buzz(buzz) }
         scene.onHelperUsed = { [weak self] helper in
@@ -190,6 +205,7 @@ final class ShellBoardStage: ObservableObject {
             guard let self = self, let state = scene?.state else { return }
             // The board is saved after every tap, so a killed app comes back to it.
             self.progress?.saveBoard(state)
+            self.announceMove(state)
             self.onMove?()
             if state.status != .play { self.boardEnded(state) }
         }
@@ -228,6 +244,7 @@ final class ShellBoardStage: ObservableObject {
         self.scene = scene
         restUdo()
         layout(in: size, mouthLift: mouthLift)
+        refreshVoiceOver()
     }
 
     /// The winning or losing tap, before any animation. A win is booked now, so a pause or a killed app cannot lose it.
@@ -313,6 +330,7 @@ final class ShellBoardStage: ObservableObject {
         self.mouthLift = mouthLift
         scene?.mouth = CGPoint(x: new.width / 2, y: new.height + mouthLift)
         refreshCoach()
+        refreshVoiceOver()
     }
 
     /// B-036: a pinch or a pan moved the board. coachPointInView already maps through the zoom; the hand follows at once
@@ -351,6 +369,119 @@ final class ShellBoardStage: ObservableObject {
     func revive(hearts: Int) {
         isOver = false
         scene?.revive(hearts: hearts)
+        refreshVoiceOver()
+    }
+
+    // MARK: VoiceOver (C01-23)
+
+    /// Rebuilds the noodle buttons now and once more a moment later: the SKView takes its new size (and the scene
+    /// rebuilds its cells) after SwiftUI's layout. Before the scene is shown it asks a few times, like the coach hand.
+    private func refreshVoiceOver() {
+        voiceOverTask?.cancel()
+        guard voiceOver, let scene = scene else {
+            if !voiceOverNoodles.isEmpty { voiceOverNoodles = [] }
+            return
+        }
+        voiceOverNoodles = scene.noodleFacts()
+        voiceOverTask = Task { [weak self] in
+            for _ in 0..<12 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, let self = self, self.voiceOver, let scene = self.scene else { return }
+                let list = scene.noodleFacts()
+                if list != self.voiceOverNoodles { self.voiceOverNoodles = list }
+                if !list.isEmpty || scene.state.status != .play { return }
+            }
+        }
+    }
+
+    /// "Beet noodle, looks left, 5 cells, frozen, 3 to go".
+    func voiceOverLabel(_ facts: SlurpBoardScene.NoodleFacts) -> String {
+        let dough = Self.doughName(facts.dough)
+        var parts: [String]
+        if let second = facts.dir2 {
+            parts = [L("a11y.noodle.two", ["dough": dough, "dir": Self.dirName(facts.dir), "dir2": Self.dirName(second),
+                                           "n": facts.cells])]
+        } else {
+            parts = [L("a11y.noodle", ["dough": dough, "dir": Self.dirName(facts.dir), "n": facts.cells])]
+        }
+        if let left = facts.frozen { parts.append(L("a11y.noodle.frozen", ["n": left])) }
+        if let left = facts.pepper { parts.append(L("a11y.noodle.pepper", ["n": left])) }
+        if facts.tied { parts.append(L("a11y.noodle.tied")) }
+        return parts.joined(separator: ", ")
+    }
+
+    /// The double tap: the scene's own tap path (rules, save in onMove).
+    func tapForVoiceOver(_ index: Int) {
+        scene?.tapForVoiceOver(index)
+    }
+
+    /// The "What is in the way" action: says what the rules see in front of this noodle.
+    func announceObstacle(_ index: Int) {
+        guard let scene = scene else { return }
+        let text: String
+        switch scene.obstacle(index) {
+        case .clear: text = L("a11y.way.clear")
+        case .covered: text = L("play.covered")
+        case .frozen(let left): text = left == 1 ? L("play.frozen.one") : L("play.frozen.many", ["n": left])
+        case .thing(let blocker): text = wayText(blocker, scene)
+        case .partner(let j, let blocker):
+            text = L("a11y.way.partner", ["dough": Self.doughName(scene.doughName(j)).lowercased(), "way": wayText(blocker, scene)])
+        }
+        announce(text)
+    }
+
+    private func wayText(_ blocker: SlurpBlocker, _ scene: SlurpBoardScene) -> String {
+        let thing: String
+        switch blocker.kind {
+        case .noodle: thing = L("a11y.thing.noodle", ["dough": Self.doughName(scene.doughName(blocker.id)).lowercased()])
+        case .topping:
+            let kind = level.flatMap { blocker.id < $0.toppings.count ? $0.toppings[blocker.id].kind : nil } ?? ""
+            thing = L("a11y.thing.topping", ["kind": L("a11y.topping." + kind)])
+        case .cloche: thing = L("a11y.thing.cloche")
+        }
+        switch blocker.steps {
+        case 0: return L("a11y.way.near", ["thing": thing])
+        case 1: return L("a11y.way.one", ["thing": thing])
+        default: return L("a11y.way.at", ["thing": thing, "n": blocker.steps])
+        }
+    }
+
+    /// After every move: "Slurped, 12 left" or "Bumped, 2 hearts left", then the new list of noodles.
+    private func announceMove(_ state: SlurpState) {
+        defer { rememberForVoiceOver(state) }
+        guard voiceOver else { return }
+        var parts: [String] = []
+        if state.left < lastLeft {
+            parts.append(L("a11y.slurped", ["n": state.left]))
+            // A pepper noodle burned on the same move; its own toast is not read.
+            if state.cool.reduce(0, +) > lastBurned { parts.append(L("play.burned")) }
+        } else if state.mistakes > lastMistakes {
+            parts.append(state.hearts == 1 ? L("a11y.bumped.one") : L("a11y.bumped", ["n": state.hearts]))
+        }
+        if !parts.isEmpty { announce(parts.joined(separator: ". ")) }
+        refreshVoiceOver()
+    }
+
+    private func rememberForVoiceOver(_ state: SlurpState) {
+        lastLeft = state.left
+        lastMistakes = state.mistakes
+        lastBurned = state.cool.reduce(0, +)
+    }
+
+    private func announce(_ text: String) {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        UIAccessibility.post(notification: .announcement, argument: text)
+    }
+
+    /// Dough names from tokens.json to words; an unknown dough still reads as something.
+    private static func doughName(_ dough: String) -> String {
+        let key = "a11y.dough." + dough
+        let text = L(key)
+        return text == key ? dough.capitalized : text
+    }
+
+    private static func dirName(_ dir: SlurpDirection) -> String {
+        return L("a11y.dir." + dir.name)
     }
 
     func setPaused(_ paused: Bool) {
@@ -401,6 +532,8 @@ final class ShellBoardStage: ObservableObject {
         case "burned": message = L("play.burned")
         default: message = L("play.covered")
         }
+        // A tap on a frozen or covered noodle changes nothing on the board, so VoiceOver must say why.
+        if voiceOver, kind != "burned", let text = message { announce(text) }
         messageTask?.cancel()
         messageTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_700_000_000)
@@ -415,6 +548,7 @@ struct ShellBoardView: View {
     @ObservedObject var stage: ShellBoardStage
     let isPaused: Bool
     let mouthLift: CGFloat
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
         GeometryReader { proxy in
@@ -423,6 +557,9 @@ struct ShellBoardView: View {
                     // The scene draws the place's table under the bowl (drawsTable); the colour only shows at the edges.
                     BoardSceneView(scene: scene, isPaused: isPaused, background: UIColor(SlurpPalette.night))
                         .onChange(of: ObjectIdentifier(scene)) { _, _ in stage.layout(in: proxy.size, mouthLift: mouthLift) }
+                    if voiceOver, !isPaused, !stage.isOver {
+                        voiceOverNoodles
+                    }
                 } else if stage.failedToLoad {
                     PanelText(L("play.loadfail"))
                 } else {
@@ -436,5 +573,26 @@ struct ShellBoardView: View {
             .onChange(of: proxy.size) { _, size in stage.layout(in: size, mouthLift: mouthLift) }
         }
         .onChange(of: isPaused) { _, paused in stage.setPaused(paused) }
+        .onAppear { stage.voiceOver = voiceOver }
+        .onChange(of: voiceOver) { _, on in stage.voiceOver = on }
+    }
+
+    /// C01-23: a clear 44 x 44 button on each noodle's face, in the board view's points, top row first.
+    private var voiceOverNoodles: some View {
+        let list = stage.voiceOverNoodles.sorted {
+            abs($0.point.y - $1.point.y) > 1 ? $0.point.y < $1.point.y : $0.point.x < $1.point.x
+        }
+        return ForEach(list, id: \.index) { facts in
+            // The accessibility modifiers come before position(), so the element keeps its 44 x 44 frame.
+            Color.clear
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .accessibilityElement()
+                .accessibilityLabel(stage.voiceOverLabel(facts))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { stage.tapForVoiceOver(facts.index) }
+                .accessibilityAction(named: L("a11y.noodle.way")) { stage.announceObstacle(facts.index) }
+                .position(facts.point)
+        }
     }
 }
