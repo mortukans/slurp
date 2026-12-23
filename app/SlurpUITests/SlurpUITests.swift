@@ -184,6 +184,11 @@ class SlurpDriver: XCTestCase {
         var lastCornerTap = Date()
         var said = false
         while Date() < end {
+            if app.state != .runningForeground {
+                step("app not in foreground (state \(app.state.rawValue)): activate")
+                app.activate()
+                pause(2)
+            }
             let d = readDbg()
             if let d = d, !d.ad, d.ov != "waiting" { return }
             if let d = d, !d.ad {
@@ -228,6 +233,8 @@ class SlurpDriver: XCTestCase {
                 continue
             }
             missing = 0
+            // Google's consent form / Apple's tracking alert sit on top of the board while the readout still answers.
+            if live, handleInterruptions(adsToo: false) { continue }
             if d.ad || d.ov == "waiting" {
                 waitThroughAd()
                 continue
@@ -452,7 +459,7 @@ final class RecordTests: SlurpDriver {
         pause(3)
         tapButton("Close", wait: 3)
         pause(1)
-        tapButton("Midnight Menu")
+        tapButton("Midnight")
         pause(2.5)
         tapButton("Start")
         // One bowl cleared, then mistakes until the run ends.
@@ -482,7 +489,7 @@ final class RecordTests: SlurpDriver {
     func test07AllMenus() {
         launch(["-screen", "map"])
         pause(2)
-        for side in ["Daily Bowl", "Midnight Menu", "Gift"] {
+        for side in ["Daily Bowl", "Midnight", "Gift"] {
             if tapButton(side) { pause(2); tapButton("Close", wait: 3); pause(1) }
         }
         if tapButton("No ads") { pause(2.5); tapButton("Close", wait: 3); pause(1) }
@@ -858,7 +865,7 @@ final class BugTests: SlurpDriver {
         passSplash()
         pause(2)
         if readDbg() != nil { tapButton("Pause"); tapButton("Go to map"); pause(2) }
-        tapButton("Midnight Menu")
+        tapButton("Midnight")
         pause(2)
         tapButton("Start")
         let end = Date().addingTimeInterval(90)
@@ -877,7 +884,7 @@ final class BugTests: SlurpDriver {
         passSplash()
         pause(4)
         screenshot("B-004")
-        tapButton("Midnight Menu")
+        tapButton("Midnight")
         pause(3)
         screenshot("B-004-menu")
         pause(2)
