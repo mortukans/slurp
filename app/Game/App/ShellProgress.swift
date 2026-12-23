@@ -102,7 +102,7 @@ final class ShellProgress: ObservableObject {
     var paintings: [PaintingItem] { PaintingItem.all(foundCount: model.paintingsFound) }
 
     var rims: [RimItem] {
-        let names = Dictionary(RimItem.catalogue.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let names = Dictionary(RimItem.catalogue.map { ($0.id, L("rim.\($0.id)")) }, uniquingKeysWith: { first, _ in first })
         let auto = RimItem(id: "auto", name: L("album.auto"), state: skinState(.rim, "auto"),
                            image: "bowl_\(ScrPlace.rim(world))_full")
         return [auto] + model.rims.filter { $0.id != "auto" }.map { rim in
@@ -173,9 +173,9 @@ final class ShellProgress: ObservableObject {
     // MARK: Daily Bowl and gift
 
     var dailyWeek: [DailyBowlDay] {
-        let names = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+        // Monday first, as ProgressModel.dailyWeek.
         return model.dailyWeek.enumerated().map { index, day in
-            DailyBowlDay(id: index, weekday: names[index % 7], dayOfMonth: day.dayOfMonth, isDone: day.isDone, isToday: day.isToday)
+            DailyBowlDay(id: index, weekday: L("daily.day.\(index % 7 + 1)"), dayOfMonth: day.dayOfMonth, isDone: day.isDone, isToday: day.isToday)
         }
     }
 

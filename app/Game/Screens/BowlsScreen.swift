@@ -42,6 +42,7 @@ struct PaintingItem: Identifiable, Equatable {
     /// Paintings 0-4 sit in Lantern bowls, 5-9 in Nonna bowls, and so on.
     var rim: String { ScrPlace.rims[min(5, id / 5)] }
 
+    /// English names; they make the asset slugs. The names on screen come from strings.en.json "art.name.<n>".
     static let names = ["Lazy Wave", "Moon Carp", "Paper Lantern", "Night Cat", "Mountain Tea", "Big Lemon", "Olive Branch",
                         "Rooster", "Little Boat", "Tomato Vine", "Lotus", "Bamboo Rain", "Dragonfly", "Slow Snail",
                         "Banana Leaf", "Sea Shell", "Crab Dance", "Big Sun", "Octo Hug", "Palm Island", "Ringed Planet",
@@ -52,7 +53,7 @@ struct PaintingItem: Identifiable, Equatable {
 
     /// All 30 paintings; the first `foundCount` are found (one per ten levels finished).
     static func all(foundCount: Int) -> [PaintingItem] {
-        names.indices.map { PaintingItem(id: $0, name: names[$0], found: $0 < foundCount) }
+        names.indices.map { PaintingItem(id: $0, name: L("art.name.\($0)"), found: $0 < foundCount) }
     }
 }
 
@@ -64,6 +65,7 @@ struct RimItem: Identifiable, Equatable {
     /// Asset to show: a full bowl with this rim.
     let image: String
 
+    /// Ids, English names (shown from strings.en.json "rim.<id>") and coin prices (-1: pass only).
     static let catalogue: [(id: String, name: String, price: Int)] = [
         ("lantern", "Lantern Red", 0), ("nonna", "Nonna Blue", 0), ("celadon", "Garden Celadon", 0),
         ("lagoon", "Lagoon", 0), ("orbit", "Orbit", 0), ("royal", "Royal Gold", 0),
@@ -88,7 +90,7 @@ struct RimItem: Identifiable, Equatable {
             else if rim.price < 0 { state = .passOnly }
             else if index < 6 { state = .level(index * 50 + 1) }
             else { state = .price(rim.price) }
-            return RimItem(id: rim.id, name: rim.name, state: state, image: "bowl_\(rim.id)_full")
+            return RimItem(id: rim.id, name: L("rim.\(rim.id)"), state: state, image: "bowl_\(rim.id)_full")
         }
         return [auto] + rest
     }

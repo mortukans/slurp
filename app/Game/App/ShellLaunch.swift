@@ -8,6 +8,8 @@ struct ShellLaunch {
     var bowlsTab: BowlsTab = .paintings
     /// A player at level 87 with 1240 coins (SCREENS.md), so the map and pages are not empty.
     var seedsProgress = false
+    /// `shopoffline`: the shop as it looks when the App Store does not answer (Store.simulateOfflineForScreenshots).
+    var pricesOffline = false
 
     /// The value after a launch argument, for example "map" in `-preview -screen map`.
     static func value(_ name: String, in arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
@@ -60,6 +62,9 @@ struct ShellLaunch {
             sheet = .gift
         case "shop":
             route = .tab(.shop)
+        case "shopoffline":
+            route = .tab(.shop)
+            pricesOffline = true
         case "pass":
             route = .pass
         case "settings":

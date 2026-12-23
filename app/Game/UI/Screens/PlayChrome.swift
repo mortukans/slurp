@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Heights of the play screen bands, SCREENS.md "Layout of the play screen" (points).
 struct PlayLayout: Equatable {
@@ -27,6 +28,59 @@ struct PlayLayout: Equatable {
     /// Where the bowl goes inside the safe area: everything between the HUD and the helper bar.
     func boardInsets() -> EdgeInsets {
         EdgeInsets(top: hud, leading: 0, bottom: helpers + banner, trailing: 0)
+    }
+}
+
+/// Udo in the HUD band, as play.js `layout()` / `fitHat()` / `drawUdo()` place him: his feet 10% of his size below the
+/// band's bottom edge, drawn only down to 7 pt above that edge (the counter hides the rest), and shrunk when a hat
+/// would otherwise reach past the top of the band (the Dynamic Island). Used from view bodies only (main thread).
+enum UdoFit {
+    /// Measured on the 512 px udo_open sprite: the middle of the open mouth is 345 px from the top.
+    static let mouthFromTop: CGFloat = 345.0 / 512.0
+    /// play.js: `udoY = edge + udoH * .10`.
+    static let feetBelowEdge: CGFloat = 0.10
+    /// play.js clips Udo at `edge - 7`.
+    static let clipAboveEdge: CGFloat = 7
+    /// Hat pictures are 512 x 704 and share Udo's bottom edge (UdoView).
+    static let hatAspect: CGFloat = 704.0 / 512.0
+
+    private static var hatTops: [String: CGFloat] = [:]
+
+    /// Udo's size in the band: tokens sizes.udoPlay*, made smaller for a tall hat (play.js fitHat).
+    static func size(_ layout: PlayLayout, hat: String?) -> CGFloat {
+        guard let hat = hat, hat != "none" else { return layout.udo }
+        let free = 1 - hatTop(hat)
+        guard free > 0.2 else { return layout.udo }
+        return min(layout.udo, (layout.hud + layout.udo * feetBelowEdge + 1) / (hatAspect * free))
+    }
+
+    /// How far Udo's mouth is above the band's bottom edge (the top of the board scene).
+    static func mouthLift(size: CGFloat) -> CGFloat {
+        size * (1 - mouthFromTop - feetBelowEdge)
+    }
+
+    /// The empty share at the top of a hat picture, sampled at 32 x 44 like play.js (first row with alpha over 40).
+    static func hatTop(_ hat: String) -> CGFloat {
+        if let known = hatTops[hat] { return known }
+        var found: CGFloat = 0
+        if let image = UIImage(named: hat)?.cgImage {
+            let width = 32, height = 44
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            pixels.withUnsafeMutableBytes { buffer in
+                guard let context = CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ) else { return }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            }
+            // Row 0 of the bitmap is the top of the picture.
+            for row in 0..<height where (0..<width).contains(where: { pixels[(row * width + $0) * 4 + 3] > 40 }) {
+                found = CGFloat(row) / CGFloat(height)
+                break
+            }
+        }
+        hatTops[hat] = found
+        return found
     }
 }
 
@@ -98,6 +152,7 @@ struct PlayChrome<Banner: View>: View {
     private let onHelper: (PlayHelper) -> Void
     private let onCancelChopsticks: () -> Void
     private let onCoins: (() -> Void)?
+    private let bannerHeight: CGFloat?
     private let banner: Banner
 
     /// - Parameters:
@@ -106,6 +161,7 @@ struct PlayChrome<Banner: View>: View {
     ///   - udoPose: draw Udo in the HUD band ("idle", "open", "chew", ...); nil when the board draws him.
     ///   - coachStep: 1 to 3 shows the tutorial coach card; nil none.
     ///   - chopsticksMode: shows the "Tap any noodle to lift it out" bar with Cancel.
+    ///   - bannerHeight: the reserved strip (AdDirector.reservedBannerHeight, read once per level); nil = tokens sizes.banner.
     ///   - banner: what fills the reserved strip (BannerSlot in the app, AdBannerPlaceholder in previews).
     init(
         hud: PlayHUDState,
@@ -119,6 +175,7 @@ struct PlayChrome<Banner: View>: View {
         onHelper: @escaping (PlayHelper) -> Void,
         onCancelChopsticks: @escaping () -> Void = {},
         onCoins: (() -> Void)? = nil,
+        bannerHeight: CGFloat? = nil,
         @ViewBuilder banner: () -> Banner
     ) {
         self.hud = hud
@@ -132,12 +189,14 @@ struct PlayChrome<Banner: View>: View {
         self.onHelper = onHelper
         self.onCancelChopsticks = onCancelChopsticks
         self.onCoins = onCoins
+        self.bannerHeight = bannerHeight
         self.banner = banner()
     }
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = PlayLayout(screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
+            let layout = PlayLayout(screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom,
+                                    bannerHeight: bannerHeight)
             VStack(spacing: 0) {
                 top(layout)
                     .frame(height: layout.hud)
@@ -151,37 +210,58 @@ struct PlayChrome<Banner: View>: View {
 
     // MARK: Top
 
+    /// The band is exactly `layout.hud` high; Udo and the HUD are overlays, so a tall Udo with a hat can never make
+    /// the band (and with it the whole chrome) taller than the screen.
     private func top(_ layout: PlayLayout) -> some View {
-        ZStack(alignment: .top) {
-            if let pose = udoPose {
-                UdoView(pose: pose, hat: hat, size: layout.udo)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .allowsHitTesting(false)
-            }
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: layout.isSmall ? 4 : 8) {
-                    if hud.isTutorial {
-                        GlossyButton(L("onb.skip"), color: .plum, size: .small, wide: false, action: onSkip)
-                    } else {
-                        GlossyIconButton(icon: SlurpIcon.pause, color: .plum, size: 46, accessibilityLabel: slurpA11y("a11y.pause", "Pause"), action: onPause)
-                    }
-                    levelChip
-                }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: layout.isSmall ? 6 : 12) {
-                    HStack(spacing: 8) {
-                        if let coins = hud.coins {
-                            CoinPill(coins: coins, onTap: onCoins)
-                        }
-                        HeartsPill(hearts: hud.hearts, maxHearts: hud.maxHearts, practice: hud.isTutorial)
-                    }
-                    .padding(.top, 4)
-                    noodlesLeftChip
+        Color.clear
+            .overlay(alignment: .bottom) {
+                if let pose = udoPose {
+                    udo(pose, layout: layout)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 5)
+            .overlay(alignment: .top) {
+                hudRow(layout)
+            }
+    }
+
+    /// Udo standing behind the counter: feet below the band edge, cut 7 pt above it (play.js drawUdo).
+    private func udo(_ pose: String, layout: PlayLayout) -> some View {
+        let size = UdoFit.size(layout, hat: hat)
+        let headroom: CGFloat = 120
+        return ZStack(alignment: .bottom) {
+            UdoView(pose: pose, hat: hat, size: size)
+                .offset(y: size * UdoFit.feetBelowEdge + UdoFit.clipAboveEdge)
         }
+        .frame(width: size * 1.3, height: layout.hud - UdoFit.clipAboveEdge + headroom, alignment: .bottom)
+        .clipped()
+        .offset(y: -UdoFit.clipAboveEdge)
+        .allowsHitTesting(false)
+    }
+
+    private func hudRow(_ layout: PlayLayout) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: layout.isSmall ? 4 : 8) {
+                if hud.isTutorial {
+                    GlossyButton(L("onb.skip"), color: .plum, size: .small, wide: false, action: onSkip)
+                } else {
+                    GlossyIconButton(icon: SlurpIcon.pause, color: .plum, size: 46, accessibilityLabel: L("a11y.pause"), action: onPause)
+                }
+                levelChip
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: layout.isSmall ? 6 : 12) {
+                HStack(spacing: 8) {
+                    if let coins = hud.coins {
+                        CoinPill(coins: coins, onTap: onCoins)
+                    }
+                    HeartsPill(hearts: hud.hearts, maxHearts: hud.maxHearts, practice: hud.isTutorial)
+                }
+                .padding(.top, 4)
+                noodlesLeftChip
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 5)
     }
 
     private var levelChip: some View {
@@ -265,6 +345,8 @@ struct PlayChrome<Banner: View>: View {
             banner
                 .frame(maxWidth: .infinity)
                 .frame(height: layout.banner)
+                // 04_play: the strip and the home bar under it are night; the board's picture stops at the helpers.
+                .background { SlurpPalette.night.ignoresSafeArea(edges: .bottom) }
         }
     }
 
@@ -321,7 +403,7 @@ struct AdBannerPlaceholder: View {
     var body: some View {
         if visible {
             HStack(spacing: 10) {
-                Text("Ad")
+                Text(L("ad.pill"))
                     .font(SlurpFont.heavy(12))
                     .padding(.horizontal, 5)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: 0x55485E), lineWidth: 1.5))
@@ -330,7 +412,7 @@ struct AdBannerPlaceholder: View {
             }
             .foregroundStyle(Color(hex: 0x55485E))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(hex: 0xE9E4EA))
+            .background(Color(hex: 0xE9E4EA), ignoresSafeAreaEdges: [])
             .overlay(alignment: .top) { Rectangle().fill(Color(hex: 0xB9AEBF)).frame(height: 1) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(L("ad.banner"))
@@ -397,9 +479,15 @@ struct PlayBackdrop: View {
     let place: SlurpPlace
 
     var body: some View {
-        Image(place.playBackground)
-            .resizable()
-            .scaledToFill()
+        // Color.clear decides the size; the picture only fills it. A bare scaledToFill image reports its own (taller)
+        // size and pushed the whole play screen past the bottom of the phone.
+        Color.clear
+            .overlay {
+                Image(place.playBackground)
+                    .resizable()
+                    .scaledToFill()
+            }
+            .clipped()
             .ignoresSafeArea()
             .accessibilityHidden(true)
     }

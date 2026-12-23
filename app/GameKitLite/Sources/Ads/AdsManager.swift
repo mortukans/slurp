@@ -40,8 +40,8 @@ enum RewardedOutcome {
     var message: String? {
         switch self {
         case .earned: return nil
-        case .closedEarly: return "The ad was closed early, so there is no reward. Nothing was lost."
-        case .notAvailable: return "No ad is available right now. Try again in a moment."
+        case .closedEarly: return L("ad.closedEarly")
+        case .notAvailable: return L("ad.none")
         }
     }
 }

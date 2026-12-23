@@ -23,6 +23,8 @@ import UIKit
 //   onMessage(kind, number)     "frozen" (noodles to go), "covered", "burned"
 // Settings: mouth (scene points), tool, bowlStyle (nil = the world's own rim), reduceMotion, showsGuide, drawsTable.
 // Calls:    showHint() -> Bool, showPeek() -> Bool, setChopsticks(_:), revive(), ignoreTouchesBriefly().
+// Tutorial: coachPointInView() -> CGPoint?  the face of the noodle to tap now (a free one, as a hint would pick),
+//           in the SKView's points with y down; nil before the scene is on screen or when nothing is free.
 // Helpers never cost anything inside the scene: count them down in onHelperUsed.
 
 /// Timing from tokens.json "timing", in milliseconds. Defaults are the prototype's numbers.
@@ -804,6 +806,16 @@ final class SlurpBoardScene: SKScene {
 
     func setChopsticks(_ on: Bool) {
         tool = on ? .chopsticks : .tap
+    }
+
+    /// The tutorial hand's target: the face (the end that can leave) of the noodle a hint would show, in the SKView's
+    /// points (origin top left). Nil before layout, while the scene is not in a view, or when no noodle is free.
+    func coachPointInView() -> CGPoint? {
+        guard isBuilt, view != nil, state.status == .play, !finished, let move = engine.hint(state),
+              move.i < corners.count, state.alive[move.i] == 1, let tail = corners[move.i].first,
+              let head = corners[move.i].last else { return nil }
+        let end = move.end == 1 ? tail : head
+        return convertPoint(toView: convert(scenePoint(end), from: board))
     }
 
     // MARK: From rules to motion

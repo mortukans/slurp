@@ -293,12 +293,12 @@ struct FailScreen: View {
                             GlossyButton(L("fail.revive.coins", ["n": reviveCoins]), color: .amber, icon: "coin", action: onReviveCoins)
                         }
                         HStack(spacing: 10) {
+                            // Two equal halves. No layoutPriority here: a higher priority let the wide Try again take
+                            // the whole row and squeezed Map to an empty pill.
                             GlossyButton(L("fail.home"), color: .plum, action: onMap)
                                 .frame(maxWidth: .infinity)
-                                .layoutPriority(1)
                             GlossyButton(L("fail.retry"), action: onRetry)
                                 .frame(maxWidth: .infinity)
-                                .layoutPriority(1.4)
                         }
                     }
                 }

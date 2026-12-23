@@ -148,7 +148,7 @@ struct PassScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let removeAdsPrice {
                     Button(action: onRemoveAds) {
-                        Text(L("pass.or").replacingOccurrences(of: "€7.99", with: removeAdsPrice))
+                        Text(L("pass.or.price", ["price": removeAdsPrice]))
                             .font(SlurpFont.heavy(14.5))
                             .underline()
                             .foregroundStyle(ScrColor.hex(0x6B1F4A))
@@ -172,7 +172,7 @@ struct PassScreen: View {
             planButton(.yearly, title: L("pass.year"), price: priceLine(.yearly))
                 .overlay(alignment: .top) {
                     if let savePercent {
-                        Text(L("pass.save").replacingOccurrences(of: "58", with: "\(savePercent)"))
+                        Text(L("pass.save.n", ["n": savePercent]))
                             .font(SlurpFont.display(13))
                             .foregroundStyle(.white)
                             .lineLimit(1)
@@ -225,43 +225,30 @@ struct PassScreen: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: Texts. The strings file carries example prices (€19.99, €3.99, €7.99) and "7 days";
-    // they are always replaced by the StoreKit values here.
+    // MARK: Texts. strings.en.json has the designer's lines with example prices (pass.*); the ones used here are
+    // the same lines with {price} and {trial} slots, filled from StoreKit. "…" while a price is not loaded.
 
     private func priceLine(_ item: PassPlan) -> String {
         switch item {
-        case .yearly: return L("pass.year.price").replacingOccurrences(of: "€19.99", with: yearlyPrice ?? "…")
-        case .monthly: return L("pass.month.price").replacingOccurrences(of: "€3.99", with: monthlyPrice ?? "…")
+        case .yearly: return L("pass.year.price.n", ["price": yearlyPrice ?? "…"])
+        case .monthly: return L("pass.month.price.n", ["price": monthlyPrice ?? "…"])
         }
-    }
-
-    private func trial(_ text: String) -> String {
-        text.replacingOccurrences(of: "7 days", with: trialPeriod ?? "7 days")
     }
 
     private var noteText: String {
         let price = chosenPrice ?? "…"
-        if hasTrial { return trial(L("pass.year.note")).replacingOccurrences(of: "€19.99", with: price) }
-        if chosen == .yearly {
-            return L("pass.month.note").replacingOccurrences(of: "€3.99", with: price)
-                .replacingOccurrences(of: "a month", with: "a year")
-        }
-        return L("pass.month.note").replacingOccurrences(of: "€3.99", with: price)
+        if hasTrial { return L("pass.year.note.n", ["trial": trialPeriod ?? "", "price": price]) }
+        return L(chosen == .yearly ? "pass.year.note.notrial" : "pass.month.note.n", ["price": price])
     }
 
     private var ctaText: String {
-        hasTrial ? trial(L("pass.cta.trial")) : L("pass.cta.month")
+        hasTrial ? L("pass.cta.trial.n", ["trial": trialPeriod ?? ""]) : L("pass.cta.month")
     }
 
     private var legalText: String {
         let price = chosenPrice ?? "…"
-        if hasTrial { return trial(L("pass.legal.year")).replacingOccurrences(of: "€19.99", with: price) }
-        if chosen == .yearly {
-            return L("pass.legal.month").replacingOccurrences(of: "€3.99", with: price)
-                .replacingOccurrences(of: "every month", with: "every year")
-                .replacingOccurrences(of: "the month ends", with: "the year ends")
-        }
-        return L("pass.legal.month").replacingOccurrences(of: "€3.99", with: price)
+        if hasTrial { return L("pass.legal.year.n", ["trial": trialPeriod ?? "", "price": price]) }
+        return L(chosen == .yearly ? "pass.legal.year.notrial" : "pass.legal.month.n", ["price": price])
     }
 }
 

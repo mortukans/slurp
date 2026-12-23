@@ -47,7 +47,7 @@ struct SlurpBoardView: View {
                         .onChange(of: proxy.size) { _, size in model.place(in: size) }
                 }
             } else if model.failedToLoad {
-                Text("This bowl could not be opened.").font(theme.font(.body, size: 16)).frame(maxHeight: .infinity)
+                Text(L("play.loadfail")).font(theme.font(.body, size: 16)).frame(maxHeight: .infinity)
             } else {
                 ProgressView().frame(maxHeight: .infinity)
             }
@@ -134,7 +134,8 @@ struct BoardSceneView: UIViewRepresentable {
         let view = SKView()
         view.ignoresSiblingOrder = true
         view.isMultipleTouchEnabled = true
-        view.allowsTransparency = false
+        // A clear background (the rule card's demo bowl) needs a see-through view; the play board stays opaque.
+        view.allowsTransparency = background.cgColor.alpha < 1
         view.backgroundColor = background
         scene.backgroundColor = background
         view.presentScene(scene)
