@@ -5,7 +5,7 @@ import os
 // MARK: - Board API for the shell (read this first)
 //
 // Make:   let scene = SlurpBoardScene(level: level, world: world, look: try SlurpLook.load(), hearts: 3)
-// Host:   BoardSceneView(scene: scene, isPaused: paused, background: color)   (SlurpBoardView.swift), or any SKView.
+// Host:   BoardSceneView(scene: scene, isPaused: paused, background: color)   (BoardSceneView.swift), or any SKView.
 //         The scene fills the board area under Udo; its size follows the view (resizeFill). Set `mouth` after layout.
 //
 // Callbacks, all on the main thread:
