@@ -139,9 +139,11 @@ class SlurpDriver: XCTestCase {
     func handleInterruptions(adsToo: Bool) -> Bool {
         let alert = springboard.alerts.firstMatch
         if alert.exists {
-            for label in ["Ask App Not to Track", "Don’t Allow", "Don't Allow", "OK"] where alert.buttons[label].exists {
+            for label in ["Ask App Not to Track", "Don’t Allow", "Don't Allow", "OK"] where alert.buttons[label].firstMatch.exists {
                 step("system alert '\(alert.label)': tap '\(label)'")
-                alert.buttons[label].tap()
+                // iOS 27 lists the button twice in the alert; tap the first one by position.
+                let f = alert.buttons[label].firstMatch.frame
+                springboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
                 pause(1)
                 return true
             }
@@ -156,10 +158,14 @@ class SlurpDriver: XCTestCase {
         let consentPredicate = NSPredicate(format: "label IN %@", consentLabels)
         for root in [app.webViews.firstMatch, app as XCUIElement] where root.exists {
             let b = root.descendants(matching: .any).matching(consentPredicate).firstMatch
-            if b.exists && b.isHittable && screen.intersects(b.frame) && b.frame.width > 1 {
+            // The form can close between the query and the tap: one snapshot (it throws instead of failing the test),
+            // then a tap on that point.
+            guard let snap = try? b.snapshot() else { continue }
+            let f = snap.frame
+            if screen.intersects(f) && f.width > 1 && f.height > 1 {
                 consentTaps += 1
-                step("consent form: tap '\(b.label)' (\(consentTaps))")
-                b.tap()
+                step("consent form: tap 'Do not consent' (\(consentTaps))")
+                tap(CGPoint(x: f.midX, y: f.midY))
                 pause(1.5)
                 return true
             }

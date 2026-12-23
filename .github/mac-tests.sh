@@ -300,6 +300,73 @@ c01)
   finish_recordings "C01 retest: live kill tests (-liveseed 12), preview checks, then a fresh live install for levels 4+ with AdMob test ads"
   ;;
 
+c01screens)
+  # C01 RETEST part D: every 06_SCREENS name at 390, 375, 440, and 375 at the largest standard text size,
+  # plus the launch screen, level 300 and the shop offline. Same names as 06_SCREENS.
+  SET=$(cat <<'EOF2'
+01_splash|-preview -screen splash
+02_tutorial|-preview -screen tutorial
+03_map|-preview -screen map
+04_play_ramen|-preview -screen play -level 26
+05_play_trattoria|-preview -screen play -level 58
+06_play_garden|-preview -screen play -level 102
+07_play_beach|-preview -screen play -level 152
+08_play_space|-preview -screen play -level 206
+09_play_royal|-preview -screen play -level 262
+10_win|-preview -screen win
+11_fail|-preview -screen fail
+12_daily|-preview -screen daily
+13_midnight|-preview -screen midnight
+14_paintings|-preview -screen bowls
+15_rims|-preview -screen rims
+16_hats|-preview -screen hats
+17_kitchen|-preview -screen kitchen
+18_shop|-preview -screen shop
+19_pass|-preview -screen pass
+20_settings|-preview -screen settings
+21_ad|-preview -screen ad
+22_rule_card|-preview -screen rule -level 12
+23_pause|-preview -screen pause
+24_gift|-preview -screen gift
+25_midnight_over|-preview -screen midnightover
+26_refill|-preview -screen refill
+27_howto|-preview -screen howto
+28_hard_level|-preview -screen hard -level 140
+level-300|-preview -screen play -level 300
+shop-offline|-preview -screen shopoffline
+EOF2
+)
+  launchshot() { # udid dir: the launch screen, caught right after the launch
+    xcrun simctl terminate "$1" "$BUNDLE" >/dev/null 2>&1 || true
+    sleep 2
+    xcrun simctl launch "$1" "$BUNDLE" >/dev/null &
+    sleep 0.35
+    xcrun simctl io "$1" screenshot "$OUT/screens/$2/00_launch_screen.png" >/dev/null 2>&1
+    wait
+  }
+  launchshot "$U390" 390
+  echo "$SET" | shots "$U390" 390
+  stamp "390 done"
+  for pair in "375:iPhone-SE-3rd-generation iPhone-SE--2nd-generation- iPhone-8" "440:iPhone-16-Pro-Max iPhone-17-Pro-Max"; do
+    dir=${pair%%:*}; types=${pair#*:}
+    U=$(mksim "C01-$dir" $types) || continue
+    CREATED+=("$U")
+    boot "$U"
+    xcrun simctl launch "$U" "$BUNDLE" -preview -screen map >/dev/null; sleep 25   # warm-up launch on the new simulator
+    launchshot "$U" "$dir"
+    echo "$SET" | shots "$U" "$dir"
+    stamp "$dir done"
+    if [ "$dir" = "375" ]; then
+      mkdir -p "$OUT/screens/375-largest-text"
+      xcrun simctl ui "$U" content_size extra-extra-extra-large || true
+      echo "$SET" | shots "$U" "375-largest-text"
+      xcrun simctl ui "$U" content_size large || true
+      stamp "375 largest text done"
+    fi
+    xcrun simctl shutdown "$U" >/dev/null 2>&1 || true
+  done
+  ;;
+
 smoke)
   shot "$U390" 390 03_map -preview -screen map
   xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/smoke.mp4" > /dev/null 2>&1 &
