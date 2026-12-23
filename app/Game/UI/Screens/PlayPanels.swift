@@ -37,6 +37,7 @@ struct WinScreen: View {
     private let paintingProgress: Int?
     private let coins: Int
     private let newPlace: String?
+    private let message: String?
     private let canDouble: Bool
     private let onDouble: () -> Void
     private let onNext: () -> Void
@@ -49,6 +50,7 @@ struct WinScreen: View {
     ///   - paintingProgress: 1-10, levels done towards this painting; nil hides the bar (daily, tutorial).
     ///   - coins: coins won (before doubling).
     ///   - newPlace: name of a place that just opened ("Trattoria Nonna Lu"), or nil.
+    ///   - message: one more line (the end of the journey), or nil.
     ///   - canDouble: false hides Double coins (no ad ready, or already doubled).
     init(
         stars: Int,
@@ -58,6 +60,7 @@ struct WinScreen: View {
         paintingProgress: Int?,
         coins: Int,
         newPlace: String? = nil,
+        message: String? = nil,
         canDouble: Bool = true,
         onDouble: @escaping () -> Void,
         onNext: @escaping () -> Void
@@ -69,6 +72,7 @@ struct WinScreen: View {
         self.paintingProgress = paintingProgress
         self.coins = coins
         self.newPlace = newPlace
+        self.message = message
         self.canDouble = canDouble
         self.onDouble = onDouble
         self.onNext = onNext
@@ -100,9 +104,13 @@ struct WinScreen: View {
                     }
                     gain
                         .padding(.top, 9)
-                        .padding(.bottom, newPlace == nil ? 13 : 4)
+                        .padding(.bottom, newPlace == nil && message == nil ? 13 : 4)
                     if let place = newPlace {
                         PanelText(L("win.world", ["name": place]))
+                            .padding(.bottom, 12)
+                    }
+                    if let message = message {
+                        PanelText(message)
                             .padding(.bottom, 12)
                     }
                     HStack(spacing: 10) {
@@ -115,6 +123,10 @@ struct WinScreen: View {
             }
         }
         .onAppear(perform: start)
+        .onChange(of: coins) { _, new in
+            // Double coins: the number counts up to the new amount.
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.55)) { shownCoins = new }
+        }
     }
 
     private var starRow: some View {
@@ -248,6 +260,7 @@ struct FailScreen: View {
     private let noodlesLeft: Int
     private let canRevive: Bool
     private let reviveCoins: Int
+    private let isMidnight: Bool
     private let onReviveAd: () -> Void
     private let onReviveCoins: () -> Void
     private let onMap: () -> Void
@@ -256,10 +269,12 @@ struct FailScreen: View {
     /// - Parameters:
     ///   - canRevive: false after the one revive of this level: Udo is hurt, only Map and Try again remain.
     ///   - reviveCoins: price of a revive (SlurpRules.reviveCoins, 90).
+    ///   - isMidnight: a run cannot be tried again: one button "Kitchen closed" ends it (app.js lost()).
     init(
         noodlesLeft: Int,
         canRevive: Bool = true,
         reviveCoins: Int = 90,
+        isMidnight: Bool = false,
         onReviveAd: @escaping () -> Void,
         onReviveCoins: @escaping () -> Void,
         onMap: @escaping () -> Void,
@@ -268,6 +283,7 @@ struct FailScreen: View {
         self.noodlesLeft = noodlesLeft
         self.canRevive = canRevive
         self.reviveCoins = reviveCoins
+        self.isMidnight = isMidnight
         self.onReviveAd = onReviveAd
         self.onReviveCoins = onReviveCoins
         self.onMap = onMap
@@ -292,13 +308,19 @@ struct FailScreen: View {
                             GlossyButton(L("fail.revive"), subtitle: L("fail.revive.free"), color: .teal, icon: SlurpIcon.video, minHeight: 62, action: onReviveAd)
                             GlossyButton(L("fail.revive.coins", ["n": reviveCoins]), color: .amber, icon: "coin", action: onReviveCoins)
                         }
-                        HStack(spacing: 10) {
-                            // Two equal halves. No layoutPriority here: a higher priority let the wide Try again take
-                            // the whole row and squeezed Map to an empty pill.
-                            GlossyButton(L("fail.home"), color: .plum, action: onMap)
-                                .frame(maxWidth: .infinity)
-                            GlossyButton(L("fail.retry"), action: onRetry)
-                                .frame(maxWidth: .infinity)
+                        if isMidnight {
+                            GlossyButton(L("menu.over"), color: .plum, action: onMap)
+                        } else {
+                            // Map 1 : Try again 1.4, as in 11_fail. Fixed widths, so neither button can squeeze the other.
+                            GeometryReader { row in
+                                HStack(spacing: 10) {
+                                    GlossyButton(L("fail.home"), color: .plum, action: onMap)
+                                        .frame(width: (row.size.width - 10) / 2.4)
+                                    GlossyButton(L("fail.retry"), action: onRetry)
+                                        .frame(width: (row.size.width - 10) * 1.4 / 2.4)
+                                }
+                            }
+                            .frame(height: 58)
                         }
                     }
                 }

@@ -7,8 +7,8 @@ struct SlurpSettingsValues: Equatable {
     var haptics: Bool = true
     /// Dotted guide line when a noodle is pressed.
     var guideLine: Bool = true
-    /// Screen shake on a bump. Off is the game's own "reduce motion"; the system Reduce Motion switch
-    /// turns shaking off as well, whatever this says.
+    /// Screen shake on a bump, nothing else. The system Reduce Motion switch turns shaking off as well,
+    /// whatever this says.
     var screenShake: Bool = true
     /// Daily Bowl reminder (local notification).
     var reminder: Bool = false
@@ -32,6 +32,7 @@ struct SlurpSettingsScreen: View {
     let onTerms: () -> Void
     let onContact: () -> Void
     var onCoins: (() -> Void)?
+    @Environment(\.slurpFeedback) private var feedback
 
     var body: some View {
         ZStack {
@@ -92,7 +93,10 @@ struct SlurpSettingsScreen: View {
     }
 
     private func row(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            feedback.tap()
+            action()
+        } label: {
             HStack {
                 Text(title)
                     .font(SlurpFont.heavy(17))

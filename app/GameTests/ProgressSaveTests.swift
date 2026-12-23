@@ -77,6 +77,29 @@ final class ProgressSaveTests: XCTestCase {
         XCTAssertNil(ProgressTestKit.model(clock, folder: folder).openBoard)
     }
 
+    /// C01-02, C01-03: a lost board comes back lost; after the revive it comes back with the hearts.
+    func testLostBoardAndReviveSurviveAKilledApp() {
+        let clock = ProgressTestClock("2026-12-22 10:00")
+        let folder = ProgressTestKit.folder()
+        var lost = ProgressTestKit.state(left: 5, hearts: 0, mistakes: 3)
+        lost.status = .lost
+        do {
+            let model = ProgressTestKit.model(clock, folder: folder)
+            model.skipTutorial()
+            model.beginPlay(.journey, level: 1)
+            model.saveBoard(lost)
+        }
+        let back = ProgressTestKit.model(clock, folder: folder)
+        XCTAssertEqual(back.openBoard?.state?.status, .lost)
+        XCTAssertTrue(back.canRevive)
+        XCTAssertEqual(back.revive(withCoins: true), 2)
+        let again = ProgressTestKit.model(clock, folder: folder)
+        XCTAssertEqual(again.openBoard?.state?.status, .play)
+        XCTAssertEqual(again.openBoard?.state?.hearts, 2)
+        XCTAssertFalse(again.canRevive)
+        XCTAssertEqual(again.coins, 150 - 90)
+    }
+
     func testSaveBlobIsVersionedAndRoundTrips() throws {
         var own = ProgressSave()
         own.bestStreak = 9

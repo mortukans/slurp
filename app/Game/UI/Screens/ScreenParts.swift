@@ -73,12 +73,9 @@ enum SlurpPaintings {
         assets[((index % assets.count) + assets.count) % assets.count]
     }
 
-    /// "Big lemon" from "painting_05_big-lemon".
+    /// "Big Lemon": the same text as in the Bowls tab (strings art.name.0 to 29).
     static func name(_ index: Int) -> String {
-        let parts = asset(index).split(separator: "_")
-        guard let last = parts.last else { return "" }
-        let words = last.replacingOccurrences(of: "-", with: " ")
-        return words.prefix(1).uppercased() + words.dropFirst()
+        L("art.name.\(((index % assets.count) + assets.count) % assets.count)")
     }
 
     /// The painting under level n when the level file does not say: one per ten levels.

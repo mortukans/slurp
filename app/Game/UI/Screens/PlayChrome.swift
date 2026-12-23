@@ -567,26 +567,63 @@ struct TutorialOverlay: View {
     }
 }
 
-/// Udo's hand pointing at the noodle to tap; the board places it (`.position(noodleHead)`).
+/// Udo's hand pointing at the noodle to tap (02_tutorial, hand() in play.js): a dough finger with a red cuff that
+/// presses every 1.1 s. The board places it: `.position(face of the noodle)` puts the fingertip there.
 struct CoachHand: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var press = false
 
     init() {}
 
     var body: some View {
-        Text("\u{1F446}")
-            .font(.system(size: 64))
-            .rotationEffect(.degrees(-20))
-            .offset(x: 18, y: press ? 26 : 34)
-            .scaleEffect(press ? 0.94 : 1)
-            .shadow(color: Color.black.opacity(0.25), radius: 4, x: 0, y: 4)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { press = true }
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+            Canvas { context, size in
+                let time = timeline.date.timeIntervalSinceReferenceDate / 1.1
+                let u = reduceMotion ? 0.1 : CGFloat(time - time.rounded(.down))
+                context.translateBy(x: size.width / 2, y: size.height / 2)
+                CoachHand.draw(in: context, at: u, ring: !reduceMotion)
             }
+        }
+        .frame(width: 220, height: 220)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private static func draw(in base: GraphicsContext, at u: CGFloat, ring: Bool) {
+        var context = base
+        let press: CGFloat = u < 0.5 ? sin(u * 2 * .pi) : 0
+        context.translateBy(x: 4 + 6 * (1 - press), y: 6 + 12 * (1 - press))
+        if ring, u > 0.24, u < 0.8 {
+            let r = (u - 0.24) / 0.56
+            let radius = 10 + r * 34
+            let circle = Path(ellipseIn: CGRect(x: -4 - radius, y: -6 - radius, width: radius * 2, height: radius * 2))
+            context.stroke(circle, with: .color(Color.white.opacity(Double(1 - r))), lineWidth: 4)
+        }
+        context.rotate(by: .radians(-0.45))
+        context.scaleBy(x: 1 - press * 0.08, y: 1 - press * 0.08)
+
+        var hand = Path()
+        hand.move(to: CGPoint(x: -8, y: 8))
+        hand.addCurve(to: CGPoint(x: 9, y: 8), control1: CGPoint(x: -8, y: -7), control2: CGPoint(x: 9, y: -7))
+        hand.addLine(to: CGPoint(x: 9, y: 26))
+        hand.addCurve(to: CGPoint(x: 35, y: 44), control1: CGPoint(x: 22, y: 22), control2: CGPoint(x: 36, y: 28))
+        hand.addCurve(to: CGPoint(x: 8, y: 72), control1: CGPoint(x: 35, y: 64), control2: CGPoint(x: 22, y: 72))
+        hand.addCurve(to: CGPoint(x: -19, y: 46), control1: CGPoint(x: -10, y: 72), control2: CGPoint(x: -20, y: 60))
+        hand.addCurve(to: CGPoint(x: -8, y: 34), control1: CGPoint(x: -18, y: 36), control2: CGPoint(x: -13, y: 34))
+        hand.closeSubpath()
+        context.stroke(hand, with: .color(Color(hex: 0x5A2A1A)), style: StrokeStyle(lineWidth: 5, lineJoin: .round))
+        context.fill(hand, with: .linearGradient(
+            Gradient(colors: [Color(hex: 0xFFF4DF), Color(hex: 0xEEB983)]),
+            startPoint: CGPoint(x: -14, y: 0), endPoint: CGPoint(x: 24, y: 50)))
+
+        context.fill(Path(ellipseIn: CGRect(x: -4.9, y: 0, width: 4.8, height: 12)), with: .color(Color.white.opacity(0.75)))
+        var folds = Path()
+        folds.move(to: CGPoint(x: 11, y: 30))
+        folds.addQuadCurve(to: CGPoint(x: 11, y: 45), control: CGPoint(x: 14, y: 38))
+        folds.move(to: CGPoint(x: 20, y: 30))
+        folds.addQuadCurve(to: CGPoint(x: 20, y: 45), control: CGPoint(x: 23, y: 38))
+        context.stroke(folds, with: .color(Color(hex: 0x8C4628, opacity: 0.5)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        context.fill(Path(roundedRect: CGRect(x: -17, y: 68, width: 48, height: 13), cornerRadius: 6), with: .color(Color(hex: 0xE8372C)))
+        context.fill(Path(CGRect(x: -12, y: 70, width: 38, height: 3)), with: .color(Color.white.opacity(0.35)))
     }
 }
 

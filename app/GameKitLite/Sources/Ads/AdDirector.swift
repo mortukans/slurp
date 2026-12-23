@@ -22,7 +22,7 @@ import os
 //     (asks for consent first), give the reward only for .earned; .closedEarly / .notAvailable cost nothing:
 //     show RewardedOutcome.message. Show rewarded buttons while director.offersRewarded is true.
 //     Midnight continue: only while director.canOfferEndlessContinue(usedThisRun:) (1 per run).
-// [O] App-open: return after 4 h or more, from day 2, never on a cold start:
+// [O] App-open: return after 2 h or more (Google's app open ads run out after 4 h), from day 2, never on a cold start:
 //         scenePhase .background -> director.appDidEnterBackground(); .active -> await director.appDidBecomeActive()
 //     Then the player is back where they were.
 // Call director.notePlay() when a level starts and on every move: it re-arms "never two in a row".
@@ -35,6 +35,8 @@ final class AdDirector: ObservableObject {
     @Published private(set) var isRewardedReady = false
 
     let ads: AdsManaging
+    /// True on the pass page and the splash: no app-open ad there (the player is about to pay, or has just started).
+    var holdsAppOpen = false
     private let store: Store
     private let config: RemoteConfig
     private let save: SaveStore
@@ -149,6 +151,8 @@ final class AdDirector: ObservableObject {
     /// Give the reward only for `.earned`. Start it only from a button that names the reward.
     func watchRewarded(_ placement: RewardedPlacement) async -> RewardedOutcome {
         guard AdPacer.rewarded(rules: config.values.ads).shouldShow else { return .notAvailable }
+        // C01-08: the first tap starts the SDK, and after each ad the next one still has to load.
+        if !ads.isReady(.rewarded) { await ads.waitForRewarded(seconds: 5) }
         let outcome = await ads.showRewarded()
         #if DEBUG
         debugLog("rewarded", placement.rawValue, level: nil, context: makeContext(currentLevel: nil),
@@ -180,7 +184,7 @@ final class AdDirector: ObservableObject {
         guard let leftAt = backgroundedAt else { return }
         backgroundedAt = nil
         // Not over the App Store payment sheet or a running purchase.
-        guard !ads.isShowingFullScreenAd, !store.isPurchasing else { return }
+        guard !ads.isShowingFullScreenAd, !store.isPurchasing, !holdsAppOpen else { return }
         let now = Date()
         let context = makeContext(currentLevel: nil)
         history.clampFutureTimes(now: context.now)

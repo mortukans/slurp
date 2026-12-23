@@ -423,9 +423,9 @@ extension SlurpBoardScene {
         if state.status == .lost { fail(after: timing.failPanelDelay / 1000) }
     }
 
-    /// 4.5 points sideways for 260 ms, fading. Not with Reduce Motion.
+    /// 4.5 points sideways for 260 ms, fading. Not with Reduce Motion or with "Screen shake" off.
     func shake() {
-        guard !reduceMotion else { return }
+        guard !reduceMotion, shakesScreen else { return }
         let length = timing.shake / 1000
         shaker.removeAction(forKey: "shake")
         shaker.run(.sequence([.customAction(withDuration: length) { node, elapsed in
@@ -585,6 +585,7 @@ extension SlurpBoardScene {
         hasEntered = true
         guard !reduceMotion, state.status == .play else { return }
         let pivot = CGPoint(x: size.width / 2, y: size.height / 2)
+        shaker.removeAllActions()
         shaker.alpha = 0
         shaker.run(.customAction(withDuration: 0.42) { node, elapsed in
             let it = elapsed / 0.42

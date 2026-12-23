@@ -48,11 +48,14 @@ enum RestoreOutcome: Equatable {
     case restored
     /// Apple answered, but this Apple Account has no pass or Remove Ads.
     case nothingFound
+    /// The player closed Apple's sign-in: say nothing.
+    case cancelled
 
-    var message: String {
+    var message: String? {
         switch self {
         case .restored: return L("toast.restored")
         case .nothingFound: return L("store.nothing")
+        case .cancelled: return nil
         }
     }
 }
@@ -273,7 +276,9 @@ final class Store: ObservableObject {
     func buy(_ kind: ProductKind) async -> PurchaseOutcome {
         // Remove Ads is not sold to a pass owner (QA E11); the screens hide it, this is the second lock.
         if kind == .removeAds, !StoreOfferRules.offersRemoveAds(entitlements) { return .failed }
-        guard !isPurchasing, let product = products[kind] else { return .failed }
+        // A second tap while the first purchase runs says nothing (it is not a failed purchase).
+        guard !isPurchasing else { return .cancelled }
+        guard let product = products[kind] else { return .failed }
         isPurchasing = true
         defer { isPurchasing = false }
         analytics.log(.purchaseStarted(product: kind.rawValue))
@@ -306,14 +311,18 @@ final class Store: ObservableObject {
 
     /// The same as restore(), with a message for each case (QA E9).
     func restorePurchases() async -> RestoreOutcome {
+        var isCancelled = false
         do {
             try await AppStore.sync()
+        } catch StoreKitError.userCancelled {
+            isCancelled = true
         } catch {
-            // The player closed the password window. Still check what this phone knows.
+            // No connection or another fault. Still check what this phone knows.
         }
         await finishOpenTransactions()
         await refreshEntitlements()
-        return isAdFree ? .restored : .nothingFound
+        if isAdFree { return .restored }
+        return isCancelled ? .cancelled : .nothingFound
     }
 
     // MARK: Transactions

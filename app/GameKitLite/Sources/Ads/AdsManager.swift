@@ -59,6 +59,11 @@ protocol AdsManaging: AnyObject {
     func start()
     /// False after a purchase of the pass or Remove Ads: forced ads are dropped and no longer loaded.
     func setForcedAdsAllowed(_ allowed: Bool)
+    /// Drops ads that got too old while the app was away and loads new ones.
+    func refreshExpired()
+    /// The player tapped a rewarded button and no ad is loaded: load one now and wait for it. Returns early when the
+    /// load fails (no internet), so nobody waits for nothing.
+    func waitForRewarded(seconds: Double) async
 
     func isReady(_ kind: FullScreenAdKind) -> Bool
     /// Returns after the ad is closed. False means nothing was shown.
@@ -69,4 +74,9 @@ protocol AdsManaging: AnyObject {
     /// Known before the ad loads, so the layout can keep the space free.
     func bannerHeight(forWidth width: CGFloat) -> CGFloat
     func makeBanner(width: CGFloat) -> AnyView
+}
+
+extension AdsManaging {
+    func refreshExpired() {}
+    func waitForRewarded(seconds: Double) async {}
 }

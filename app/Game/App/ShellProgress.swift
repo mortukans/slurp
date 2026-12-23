@@ -14,6 +14,8 @@ final class ShellProgress: ObservableObject {
     private let hardLevels: Set<Int>
     private let paintingOfLevel: [Int: Int]
     private var watchers: Set<AnyCancellable> = []
+    /// One line the shell shows as a toast and then clears.
+    @Published var notice: String?
 
     init(services: GameServices) {
         self.services = services
@@ -32,6 +34,9 @@ final class ShellProgress: ObservableObject {
         }
         hardLevels = hard
         paintingOfLevel = paintings
+
+        services.notifications.title = L("notify.title")
+        services.notifications.body = L("notify.body")
 
         // ProgressModel is @Observable (views track it directly); the Store is an ObservableObject.
         services.store.objectWillChange
@@ -162,7 +167,12 @@ final class ShellProgress: ObservableObject {
         if values.reminder != old.reminder {
             if values.reminder {
                 let notifications = services.notifications
-                Task { _ = await notifications.turnOn() }
+                Task { [weak self] in
+                    let isAllowed = await notifications.turnOn()
+                    guard let self = self else { return }
+                    if !isAllowed { self.notice = L("notify.denied") }
+                    self.objectWillChange.send()
+                }
             } else {
                 services.notifications.turnOff()
             }

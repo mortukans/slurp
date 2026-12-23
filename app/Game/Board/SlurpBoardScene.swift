@@ -149,6 +149,8 @@ final class SlurpBoardScene: SKScene {
     var onHaptic: ((Buzz) -> Void)?
     var onUdo: ((String) -> Void)?
     var onMessage: ((String, Int) -> Void)?
+    /// A finger came down on the board while it is played.
+    var onTouch: (() -> Void)?
 
     /// Where Udo's mouth is, in scene points (it may be above the scene). The screen sets it after layout.
     var mouth = CGPoint(x: 195, y: 700)
@@ -157,8 +159,12 @@ final class SlurpBoardScene: SKScene {
     var bowlStyle: BowlStyle? {
         didSet { if isBuilt && bowlStyle != oldValue { bowlKey = ""; rebuild() } }
     }
+    /// The painting on the bottom. nil = the one of the level file (boards from gen.js have none, app.js sets it).
+    var painting: Int?
     /// Shorter and fewer animations: no shake, ripple, confetti or breathing; flights are a 200 ms fade, the drain a fade.
     var reduceMotion = UIAccessibility.isReduceMotionEnabled
+    /// Settings "Screen shake": only the shaking after a bump or a burn. Everything else keeps moving.
+    var shakesScreen = true
     /// The dotted line while a finger is down (settings "guide").
     var showsGuide = true
     /// The table of the place under the bowl. Off when the screen paints its own background behind a clear scene.
@@ -185,6 +191,8 @@ final class SlurpBoardScene: SKScene {
     var ties: [Tie] = []
     var isBuilt = false
     var hasEntered = false
+    /// When the board was first shown. A size change right after that plays the intro again.
+    var enteredAt: TimeInterval = 0
 
     struct Tie {
         let i: Int
@@ -285,6 +293,7 @@ final class SlurpBoardScene: SKScene {
         ignoreTouchesBriefly()
         guard !isBuilt else { return }
         isBuilt = true
+        enteredAt = now
         addChild(shaker)
         shaker.addChild(board)
         let layers: [SKNode] = [bowlLayer, shadowLayer, glowLayer, noodleLayer, knotLayer, guideLayer, faceLayer,
@@ -306,7 +315,13 @@ final class SlurpBoardScene: SKScene {
 
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)
-        if isBuilt, size != oldSize { rebuild() }
+        guard isBuilt, size != oldSize else { return }
+        rebuild()
+        // The view got its real size just after the board appeared: `rebuild` threw the pouring noodles away.
+        if moves == 0, now - enteredAt < 0.7 {
+            hasEntered = false
+            playIntro()
+        }
     }
 
     // MARK: Coordinates. Cells have y down as in the engine, SpriteKit has y up.
@@ -419,7 +434,7 @@ final class SlurpBoardScene: SKScene {
         if key != bowlKey || bowlNode == nil {
             bowlNode?.removeFromParent()
             let images = BowlPainter.render(board: bowlBoard, cellSize: cell, rimWidth: rim, style: style, world: world,
-                                            painting: engine.level.picture, scale: scale)
+                                            painting: painting ?? engine.level.picture, scale: scale)
             let node = BowlNode(images: images)
             bowlLayer.addChild(node)
             bowlNode = node
@@ -439,6 +454,9 @@ final class SlurpBoardScene: SKScene {
         refreshBadges()
         if state.status != .won { startSteam() }
         if ending && flights == 0 { finish() }
+        // A finished board that comes back (killed app, or a rebuild that dropped the last bump) must still end.
+        if state.status == .won && !finished { finish() }
+        if state.status == .lost { fail(after: timing.failPanelDelay / 1000) }
     }
 
     private func buildTable() {
@@ -737,6 +755,7 @@ final class SlurpBoardScene: SKScene {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard state.status == .play, !finished, now >= touchesOpenAt else { return }
+        onTouch?()
         for touch in touches { activeTouches[ObjectIdentifier(touch)] = touch.location(in: self) }
         if activeTouches.count >= 2 {
             setPress(nil)

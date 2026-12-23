@@ -35,6 +35,8 @@ struct ShellRoot: View {
     @State private var passReturn: ShellRoute = .map
     @State private var bowlsTab: BowlsTab
     @State private var note: String?
+    /// A rewarded button was tapped: until its ad is over nothing else may be tapped.
+    @State private var isWatchingAd = false
 
     private let isPreview: Bool
 
@@ -59,8 +61,10 @@ struct ShellRoot: View {
         ZStack {
             SlurpPalette.night.ignoresSafeArea()
             screen
+                .disabled(isWatchingAd)
             if let sheet = sheet {
                 sheetView(sheet)
+                    .disabled(isWatchingAd)
                     .transition(.opacity)
             }
             if isPreview, director.isShowingAd {
@@ -72,6 +76,14 @@ struct ShellRoot: View {
         .dynamicTypeSize(...SlurpTypeCap.page)
         .onChange(of: sheet) { _, new in
             if new != nil { Sound.play(.popup) }
+        }
+        .onChange(of: route, initial: true) { _, new in
+            director.holdsAppOpen = new == .pass || new == .splash
+        }
+        .onChange(of: progress.notice) { _, text in
+            guard let text = text else { return }
+            note = text
+            progress.notice = nil
         }
         .environment(\.theme, services.theme)
         .environment(\.slurpFeedback, feedback)
@@ -162,6 +174,9 @@ struct ShellRoot: View {
         } else if let board = model.openBoard, let state = board.state, board.mode == .daily,
                   board.dayKey == model.daily.dayKey, !model.isDailyDone {
             route = .play(ShellPlayRequest(mode: .daily, resume: state))
+        } else if let board = model.openBoard, board.mode == .midnight, model.midnightRun != nil {
+            // The run goes on where it was; between two bowls there is no state and the next bowl opens.
+            route = .play(ShellPlayRequest(mode: .midnight, resume: board.state))
         } else {
             route = .map
         }
@@ -250,12 +265,12 @@ struct ShellRoot: View {
             },
             onRestore: restore
         )
-        .overlay(alignment: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if offer.didFailToLoad { pricesFailedCard }
         }
     }
 
-    /// Offline or no products: one line and Try again (the screens have no slot for it, so the shell lays it on top).
+    /// Offline or no products: one line and Try again (under the page, so it covers no button).
     private var pricesFailedCard: some View {
         HStack(spacing: 12) {
             Text(L("shop.prices.failed"))
@@ -269,7 +284,7 @@ struct ShellRoot: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(SlurpPalette.cream))
         .padding(.horizontal, 14)
-        .padding(.bottom, 10)
+        .padding(.vertical, 10)
     }
 
     private func putUpKitchenThing() {
@@ -332,7 +347,7 @@ struct ShellRoot: View {
             onPrivacy: { open(services.appConfig.privacyURL) },
             onClose: { route = passReturn }
         )
-        .overlay(alignment: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if offer.didFailToLoad { pricesFailedCard }
         }
     }
@@ -363,12 +378,19 @@ struct ShellRoot: View {
 
     // MARK: Rewarded
 
+    /// True when the reward is due. A second tap while an ad is on its way does nothing.
+    private func watch(_ placement: RewardedPlacement) async -> Bool {
+        guard !isWatchingAd else { return false }
+        isWatchingAd = true
+        defer { isWatchingAd = false }
+        let outcome = await services.watchRewarded(placement)
+        if outcome == .earned { return true }
+        note = outcome.message
+        return false
+    }
+
     private func freeCoins() async {
-        let outcome = await services.watchRewarded(.shopFreeCoins)
-        guard outcome == .earned else {
-            note = outcome.message
-            return
-        }
+        guard await watch(.shopFreeCoins) else { return }
         let coins = progress.model.grantFreeCoinsForAd()
         Sound.play(.coin)
         note = L("toast.coins", ["n": coins])
@@ -383,20 +405,12 @@ struct ShellRoot: View {
     }
 
     private func takeGiftTwice() async {
-        let outcome = await services.watchRewarded(.dailyGiftDouble)
-        guard outcome == .earned else {
-            note = outcome.message
-            return
-        }
+        guard await watch(.dailyGiftDouble) else { return }
         takeGift(times: 2)
     }
 
     private func tryOn(_ skin: SkinTryScreen.Skin) async {
-        let outcome = await services.watchRewarded(.skinTryOut)
-        guard outcome == .earned else {
-            note = outcome.message
-            return
-        }
+        guard await watch(.skinTryOut) else { return }
         sheet = nil
         // ProgressModel wears it on the next journey level (beginPlay takes the pending trial).
         switch skin {

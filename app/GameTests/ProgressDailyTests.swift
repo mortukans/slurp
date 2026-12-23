@@ -35,6 +35,24 @@ final class ProgressDailyTests: XCTestCase {
         XCTAssertEqual(model.bestDailyStreak, 2)
     }
 
+    /// C01-12: opened at 23:55, emptied at 00:05: it counts for the day of the bowl and the new bowl is still open.
+    func testBowlFinishedAfterMidnightCountsForItsOwnDay() {
+        let clock = ProgressTestClock("2026-12-20 12:00")
+        let model = ProgressTestKit.model(clock)
+        model.beginPlay(.daily, level: 0)
+        XCTAssertEqual(model.recordDailyWin(stars: 3, hard: false).streak, 1)
+        clock.set("2026-12-21 23:55")
+        model.refreshDay()
+        model.beginPlay(.daily, level: 0)
+        clock.set("2026-12-22 00:05")
+        model.refreshDay()
+        XCTAssertEqual(model.recordDailyWin(stars: 3, hard: false).streak, 2)
+        XCTAssertFalse(model.isDailyDone, "the bowl of the 22nd is still to play")
+        model.beginPlay(.daily, level: 0)
+        XCTAssertEqual(model.recordDailyWin(stars: 3, hard: false).streak, 3)
+        XCTAssertTrue(model.isDailyDone)
+    }
+
     func testStreakFollowsTheLocalCalendarAcrossTimeZones() {
         // Solved late evening in Riga (UTC+2), then the player flies to New York (UTC-5).
         let clock = ProgressTestClock("2026-12-21 23:30", zone: "Europe/Riga")

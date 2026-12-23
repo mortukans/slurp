@@ -131,7 +131,8 @@ struct BoardSceneView: UIViewRepresentable {
     var background: UIColor
 
     func makeUIView(context: Context) -> SKView {
-        let view = SKView()
+        // At the scene's own size from the start, so presenting it does not resize (and repaint) the board.
+        let view = SKView(frame: CGRect(origin: .zero, size: scene.size))
         view.ignoresSiblingOrder = true
         view.isMultipleTouchEnabled = true
         // A clear background (the rule card's demo bowl) needs a see-through view; the play board stays opaque.

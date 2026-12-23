@@ -257,7 +257,7 @@ final class MoneyPacingTests: XCTestCase {
         XCTAssertEqual(ads.denseMinGapSeconds, 40)
         XCTAssertEqual(ads.afterRewardedGapSeconds, 60)
         XCTAssertEqual(ads.bannerFromLevel, 6)
-        XCTAssertEqual(ads.appOpenAwaySeconds, 14_400)
+        XCTAssertEqual(ads.appOpenAwaySeconds, 7_200, "2 hours: Google's app open ads run out after 4")
         XCTAssertEqual(ads.appOpenFromDay, 2)
         XCTAssertEqual(ads.endlessContinuesPerRun, 1)
         XCTAssertTrue(ads.rewardedEnabled && ads.interstitialsEnabled && ads.bannersEnabled && ads.appOpenEnabled)

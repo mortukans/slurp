@@ -87,7 +87,7 @@
           },
           "localizations": [
             {
-              "description": "No ads, 3 hints, 50 coins daily, pass skins",
+              "description": "No forced ads, 3 hints, 50 coins daily, pass skins",
               "displayName": "No-Ads Pass Yearly",
               "locale": "en_US"
             }
@@ -108,7 +108,7 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "No ads, 3 hints, 50 coins daily, pass skins",
+              "description": "No forced ads, 3 hints, 50 coins daily, pass skins",
               "displayName": "No-Ads Pass Monthly",
               "locale": "en_US"
             }

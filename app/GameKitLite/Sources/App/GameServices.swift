@@ -114,6 +114,7 @@ final class GameServices: ObservableObject {
             }
             Task {
                 await director.appDidBecomeActive()
+                director.ads.refreshExpired()
                 await store.refreshEntitlements()
             }
         case .background:
@@ -130,7 +131,10 @@ final class GameServices: ObservableObject {
 
     /// The consent questions come once the player has finished `consentAfterLevel`, before the first ad is possible.
     func askConsentIfDue(currentLevel: Int?) async {
-        guard director.progressLevel(currentLevel: currentLevel) >= config.values.consentAfterLevel else { return }
+        // Daily Bowls count too (Midnight Menu runs already do), or a player who skips the tutorial and only plays
+        // the Daily Bowl is never asked.
+        let played = max(director.progressLevel(currentLevel: currentLevel), save.data.dailyDoneKeys.count)
+        guard played >= config.values.consentAfterLevel else { return }
         await consent.runFlowIfNeeded()
     }
 

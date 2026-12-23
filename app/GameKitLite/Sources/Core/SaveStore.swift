@@ -138,6 +138,8 @@ final class SaveStore: ObservableObject {
     private let usesCloud: Bool
     private let cloudKey = "save_v1"
     private var pendingWrite: Task<Void, Never>?
+    /// The main file on disk is known to be readable, so it may become the backup. Saves reading it back at every tap.
+    private var hasGoodFile = false
     private var cloudObserver: NSObjectProtocol?
 
     /// - Parameter usesCloud: needs the iCloud key-value storage capability in Xcode. Leave false without it.
@@ -150,7 +152,9 @@ final class SaveStore: ObservableObject {
         self.usesCloud = usesCloud
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 
-        var loaded = SaveStore.read(fileURL) ?? SaveStore.read(backupURL) ?? SaveData()
+        let main = SaveStore.read(fileURL)
+        hasGoodFile = main != nil
+        var loaded = main ?? SaveStore.read(backupURL) ?? SaveData()
         loaded.migrate()
         data = loaded
 
@@ -176,11 +180,12 @@ final class SaveStore: ObservableObject {
         pendingWrite = nil
         do {
             let encoded = try SaveStore.encoder.encode(data)
-            if SaveStore.read(fileURL) != nil {
+            if hasGoodFile {
                 try? FileManager.default.removeItem(at: backupURL)
                 try? FileManager.default.copyItem(at: fileURL, to: backupURL)
             }
             try encoded.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            hasGoodFile = true
             if usesCloud {
                 NSUbiquitousKeyValueStore.default.set(encoded, forKey: cloudKey)
             }

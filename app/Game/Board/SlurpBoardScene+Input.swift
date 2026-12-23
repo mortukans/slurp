@@ -154,10 +154,10 @@ extension SlurpBoardScene {
     // MARK: Hint and peek
 
     /// Glows on the best free noodle with a gold way out, until the next tap. False when there is nothing to show;
-    /// then no hint may be used up.
+    /// then no hint may be used up. Also false while a hint still glows: a double tap costs one hint, not two.
     @discardableResult
     func showHint() -> Bool {
-        guard state.status == .play, !finished, let move = engine.hint(state), !live.contains(move.i), noodleNodes[move.i] != nil,
+        guard state.status == .play, !finished, hint == nil, let move = engine.hint(state), !live.contains(move.i), noodleNodes[move.i] != nil,
               let p = poses[move.i] else { return false }
         clearHint()
         hint = move
@@ -193,8 +193,11 @@ extension SlurpBoardScene {
     /// Six seconds of guide lines for every noodle: green with an arrow, red with a cross where it would bump.
     @discardableResult
     func showPeek() -> Bool {
-        guard state.status == .play, !finished else { return false }
-        peekUntil = now + timing.peek / 1000
+        // A second tap while the lines are up must not take a second Peek.
+        guard state.status == .play, !finished, peekUntil == 0 else { return false }
+        // The action below ends it. A clock time would run on while the game is paused.
+        peekUntil = .greatestFiniteMagnitude
+        onSound?("hint")
         drawPeek()
         onHelperUsed?(.peek)
         removeAction(forKey: "peek")

@@ -49,6 +49,8 @@ final class ShellBoardStage: ObservableObject {
     @Published private(set) var udo = "idle"
     @Published private(set) var message: String?
     @Published private(set) var failedToLoad = false
+    /// The bowl is empty or the last heart is gone; the celebration or the bump may still be running.
+    @Published private(set) var isOver = false
     /// Tutorial only: where Udo's hand points (the face of the noodle to tap), in the board view's points.
     @Published private(set) var coachPoint: CGPoint?
     /// Midnight Menu: the bowl being played (1-based) and bowls emptied in this run.
@@ -56,14 +58,17 @@ final class ShellBoardStage: ObservableObject {
     @Published private(set) var emptied = 0
 
     var onEvent: ((Event) -> Void)?
+    /// Called in the same moment as the winning tap, before any animation: book the win here. `onEvent(.won)`
+    /// follows when the painting has been shown.
+    var onWonAtOnce: ((Int) -> Void)?
     var onMove: (() -> Void)?
     /// The helper really did something (hint shown, noodle lifted, peek started): count it down now.
     var onHelperUsed: ((ShellProgress.Helper) -> Void)?
 
-    /// Set before `load`: the player's rim ("auto" or a tokens.json rim id), the settings and Reduce Motion.
+    /// Set before `load`: the settings and Reduce Motion. The rim is read for each board (Midnight Menu changes place).
     struct Look {
-        var rim = "auto"
         var showsGuide = true
+        var shakesScreen = true
         var reduceMotion = false
     }
     var look = Look()
@@ -77,12 +82,20 @@ final class ShellBoardStage: ObservableObject {
     private var mouthLift: CGFloat = 44
     private var messageTask: Task<Void, Never>?
     private var coachTask: Task<Void, Never>?
+    private var udoTask: Task<Void, Never>?
+    /// The rim of the board being played, with a one-level trial on top.
+    private(set) var rim = "lantern"
+    /// The painting under the broth: from the level file; by the day for the Daily Bowl, by the bowl for Midnight Menu.
+    private(set) var picture = 0
+    /// Midnight Menu: this bowl was counted at the winning tap.
+    private var isBowlCounted = false
 
     init(mode: ShellPlayMode) {
         self.mode = mode
     }
 
-    /// Opens the board. `resume`: the engine state of a board the player left (killed app), journey and daily only.
+    /// Opens the board. `resume`: the engine state of a board the player left (killed app). A lost board shows its
+    /// fail panel again.
     func load(progress: ProgressModel, audio: AudioManager, haptics: Haptics, resume: SlurpState? = nil,
               journey: (Int) -> SlurpLevel?) async {
         guard scene == nil, !failedToLoad else { return }
@@ -99,9 +112,10 @@ final class ShellBoardStage: ObservableObject {
                 try show(level, world: level.world, hearts: SlurpEngine.maxHearts, resume: resume)
             case .daily:
                 let level = try await progress.dailyBoard(factory: boards())
-                try show(level, world: progress.daily.world, hearts: SlurpEngine.maxHearts, resume: resume)
+                try show(level, world: progress.daily.world, hearts: SlurpEngine.maxHearts, resume: resume,
+                         picture: progress.daily.picture)
             case .midnight:
-                try await nextMidnightBowl()
+                try await nextMidnightBowl(resume: resume)
             }
         } catch {
             failedToLoad = true
@@ -116,27 +130,41 @@ final class ShellBoardStage: ObservableObject {
     }
 
     /// The run's next board (ProgressModel keeps the seed, bowls emptied and the hearts that carry over).
-    private func nextMidnightBowl() async throws {
+    private func nextMidnightBowl(resume: SlurpState? = nil) async throws {
         guard let progress = progress, let spec = progress.midnightBoardSpec,
               let level = try await progress.midnightBoard(factory: boards()) else {
             throw LevelStoreError.empty("midnight")
         }
         emptied = spec.emptied
         bowl = spec.emptied + 1
-        try show(level, world: spec.world, hearts: progress.midnightRun?.hearts ?? SlurpEngine.maxHearts, resume: nil)
+        try show(level, world: spec.world, hearts: progress.midnightRun?.hearts ?? SlurpEngine.maxHearts, resume: resume,
+                 picture: spec.picture)
     }
 
-    private func show(_ level: SlurpLevel, world: Int, hearts: Int, resume: SlurpState?) throws {
+    /// A saved state from another version of the level file must not be put on this board.
+    private func fits(_ state: SlurpState, _ level: SlurpLevel) -> Bool {
+        return state.alive.count == level.noodles.count && state.cool.count == level.noodles.count
+            && state.loose.count == level.noodles.count && state.top.count == level.toppings.count
+            && state.lid.count == level.cloches.count
+    }
+
+    private func show(_ level: SlurpLevel, world: Int, hearts: Int, resume saved: SlurpState?, picture painting: Int? = nil) throws {
+        let resume = saved.flatMap { fits($0, level) ? $0 : nil }
         let scene = SlurpBoardScene(level: level, world: world, look: try SlurpLook.load(), hearts: hearts, resume: resume)
         scene.size = size
-        scene.bowlStyle = look.rim == "auto" ? nil : BowlStyle.named(look.rim)
+        if let id = progress?.rimId(forWorld: world) { rim = id }
+        scene.bowlStyle = BowlStyle.named(rim)
+        picture = painting ?? level.picture
+        scene.painting = picture
         scene.showsGuide = look.showsGuide
+        scene.shakesScreen = look.shakesScreen
         scene.reduceMotion = look.reduceMotion
         self.level = level
         place = SlurpPlace(rawValue: world) ?? .lanternRamen
-        self.hearts = hearts
-        noodlesLeft = level.noodles.count
-        udo = "idle"
+        self.hearts = scene.state.hearts
+        noodlesLeft = scene.state.left
+        isOver = scene.state.status != .play
+        isBowlCounted = false
         scene.onSound = { [weak self] name in self?.playSound(name) }
         scene.onHaptic = { [weak self] buzz in self?.buzz(buzz) }
         scene.onHelperUsed = { [weak self] helper in
@@ -152,15 +180,18 @@ final class ShellBoardStage: ObservableObject {
             self?.refreshCoach()
         }
         scene.onMove = { [weak self, weak scene] _ in
+            guard let self = self, let state = scene?.state else { return }
             // The board is saved after every tap, so a killed app comes back to it.
-            if let state = scene?.state { self?.progress?.saveBoard(state) }
-            self?.onMove?()
+            self.progress?.saveBoard(state)
+            self.onMove?()
+            if state.status != .play { self.boardEnded(state) }
         }
+        scene.onTouch = { [weak self] in self?.wakeUdo() }
         scene.onSlurp = { [weak self] count, _ in
             guard let self = self, case .midnight = self.mode else { return }
             self.progress?.midnightSlurped(count)
         }
-        scene.onUdo = { [weak self] name in self?.udo = name }
+        scene.onUdo = { [weak self] name in self?.showUdo(name) }
         scene.onMessage = { [weak self] kind, number in self?.say(kind, number) }
         scene.onFail = { [weak self] left in
             guard let self = self else { return }
@@ -173,14 +204,97 @@ final class ShellBoardStage: ObservableObject {
                 return
             }
             // Midnight Menu: no panel and never an ad between bowls; the next bowl comes with the hearts left.
-            self.progress?.midnightBowlEmptied(heartsLeft: self.hearts)
+            self.countMidnightBowl(heartsLeft: self.hearts)
             self.onEvent?(.bowlEmptied)
             Task { [weak self] in
-                do { try await self?.nextMidnightBowl() } catch { self?.failedToLoad = true }
+                do {
+                    try await self?.nextMidnightBowl()
+                } catch {
+                    // Show the error line instead of a dead empty bowl; Pause works again.
+                    self?.scene = nil
+                    self?.failedToLoad = true
+                    self?.isOver = false
+                }
             }
         }
         self.scene = scene
+        restUdo()
         layout(in: size, mouthLift: mouthLift)
+    }
+
+    /// The winning or losing tap, before any animation. A win is booked now, so a pause or a killed app cannot lose it.
+    private func boardEnded(_ state: SlurpState) {
+        isOver = true
+        guard state.status == .won else { return }
+        if case .midnight = mode {
+            countMidnightBowl(heartsLeft: state.hearts)
+        } else {
+            onWonAtOnce?(SlurpEngine.stars(for: state))
+        }
+    }
+
+    private func countMidnightBowl(heartsLeft: Int) {
+        guard !isBowlCounted else { return }
+        isBowlCounted = true
+        progress?.midnightBowlEmptied(heartsLeft: heartsLeft)
+    }
+
+    // MARK: Udo (drawUdo() in play.js)
+
+    /// "chew" for 420 ms, "hurt" for 700 ms, then back to rest. "happy" (won) and "worry" (lost) stay.
+    private func showUdo(_ name: String) {
+        // A topping that lands after the last noodle must not wipe the laugh off his face.
+        if isOver, udo == "happy" { return }
+        udoTask?.cancel()
+        udoTask = nil
+        let seconds: Double
+        switch name {
+        case "chew": seconds = 0.42
+        case "hurt": seconds = 0.7
+        case "open": seconds = 1.5
+        case "idle":
+            restUdo()
+            return
+        default:
+            udo = name
+            return
+        }
+        udo = name
+        udoTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if Task.isCancelled { return }
+            self?.restUdo()
+        }
+    }
+
+    private var restMood: String {
+        return hearts == 1 && !(level?.safe ?? false) ? "worry" : "idle"
+    }
+
+    /// Udo waits: he looks worried with one heart left, blinks now and then, and sleeps after 22 seconds without a touch.
+    private func restUdo() {
+        udoTask?.cancel()
+        udo = restMood
+        let blinks = !look.reduceMotion
+        udoTask = Task { [weak self] in
+            for _ in 0..<6 {
+                try? await Task.sleep(nanoseconds: 3_580_000_000)
+                guard !Task.isCancelled, let self = self else { return }
+                guard blinks else { continue }
+                self.udo = "sleep"
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                if Task.isCancelled { return }
+                self.udo = self.restMood
+            }
+            if Task.isCancelled { return }
+            self?.udo = "sleep"
+        }
+    }
+
+    /// Any touch on the board wakes him and starts the 22 seconds again.
+    private func wakeUdo() {
+        guard !isOver, udo == "sleep" || udo == "idle" || udo == "worry" else { return }
+        restUdo()
     }
 
     /// Udo sits in the HUD band right above the board, so his mouth is a little over the scene's top edge.
@@ -215,12 +329,16 @@ final class ShellBoardStage: ObservableObject {
     var runScore: Int { progress?.midnightRun?.slurps ?? 0 }
 
     func revive() {
+        isOver = false
         scene?.revive()
     }
 
     func setPaused(_ paused: Bool) {
         scene?.isPaused = paused
-        if !paused { scene?.ignoreTouchesBriefly() }
+        if !paused {
+            scene?.ignoreTouchesBriefly()
+            wakeUdo()
+        }
     }
 
     /// True when the board showed a hint (only then may one be used up).
@@ -280,20 +398,22 @@ struct ShellBoardView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            if let scene = stage.scene {
-                // The scene draws the place's table under the bowl (drawsTable); the colour only shows at the edges.
-                BoardSceneView(scene: scene, isPaused: isPaused, background: UIColor(SlurpPalette.night))
-                    .onAppear { stage.layout(in: proxy.size, mouthLift: mouthLift) }
-                    .onChange(of: proxy.size) { _, size in stage.layout(in: size, mouthLift: mouthLift) }
-                    .onChange(of: ObjectIdentifier(scene)) { _, _ in stage.layout(in: proxy.size, mouthLift: mouthLift) }
-            } else if stage.failedToLoad {
-                PanelText(L("play.loadfail"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ProgressView()
-                    .tint(.white)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                if let scene = stage.scene {
+                    // The scene draws the place's table under the bowl (drawsTable); the colour only shows at the edges.
+                    BoardSceneView(scene: scene, isPaused: isPaused, background: UIColor(SlurpPalette.night))
+                        .onChange(of: ObjectIdentifier(scene)) { _, _ in stage.layout(in: proxy.size, mouthLift: mouthLift) }
+                } else if stage.failedToLoad {
+                    PanelText(L("play.loadfail"))
+                } else {
+                    ProgressView()
+                        .tint(.white)
+                }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            // The stage must know the size before it makes the scene: then the board is painted once, at its real size.
+            .onAppear { stage.layout(in: proxy.size, mouthLift: mouthLift) }
+            .onChange(of: proxy.size) { _, size in stage.layout(in: size, mouthLift: mouthLift) }
         }
         .onChange(of: isPaused) { _, paused in stage.setPaused(paused) }
     }

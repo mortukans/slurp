@@ -1,6 +1,6 @@
 #!/bin/bash
 # R01 review capture on the owner's Mac mini (same steps as .github/workflows/review-capture.yml).
-# The part to run is the first word of .github/mac-part.txt: smoke | screens | live | preview | sizes | extra
+# The part to run is the first word of .github/mac-part.txt: unit | smoke | screens | live | preview | sizes | extra
 # Each part writes BUILD-INFO.txt. Only simulators this script creates are touched (by ID), and they are deleted at the end.
 set -uo pipefail
 cd "$(dirname "$0")/../app"
@@ -234,6 +234,14 @@ fresh_install() {
 }
 
 case "$PART" in
+unit)
+  # C01: compile check plus all unit tests (SlurpTests), output not hidden so failures are listed.
+  xcodebuild test-without-building "${XC[@]}" -only-testing:SlurpTests -parallel-testing-enabled NO 2>&1 | tee "$OUT/logs/tests.txt"
+  R=${PIPESTATUS[0]}
+  stamp "unit tests done (exit $R)"
+  exit $R
+  ;;
+
 smoke)
   shot "$U390" 390 03_map -preview -screen map
   xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/smoke.mp4" > /dev/null 2>&1 &

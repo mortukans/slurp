@@ -34,6 +34,7 @@ struct MapState: Equatable {
 /// 03_map: one ScrollView with 300 bowls drawn lazily on the table of each place, a noodle that grows
 /// along the finished path, Udo beside the current bowl, side buttons, the big Play button, the tab bar.
 struct MapScreen: View {
+    @Environment(\.slurpFeedback) private var feedback
     @State private var note: String?
 
     private let state: MapState
@@ -121,7 +122,10 @@ struct MapScreen: View {
         HStack {
             CoinPill(coins: state.coins, onTap: onShop)
             Spacer()
-            Button(action: onStars) {
+            Button {
+                feedback.tap()
+                onStars()
+            } label: {
                 Pill("\(state.totalStars)", icon: "star_won")
             }
             .buttonStyle(.plain)
@@ -489,6 +493,7 @@ private struct MapRowContent: View {
 }
 
 private struct MapBowlRow: View {
+    @Environment(\.slurpFeedback) private var feedback
     let level: Int
     let state: MapState
     let geometry: MapGeometry
@@ -519,13 +524,24 @@ private struct MapBowlRow: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+            if level % 5 == 2, (level - 1) % SlurpPlace.levelsPerPlace >= 1 {
+                // Chopsticks, a napkin or a sauce dish on the free side of the road (app.js tableware()).
+                let shift = 0.05 * CGFloat(level % 3)
+                MapTableware(place: place, level: level)
+                    .position(x: geometry.width * (x > geometry.width / 2 ? 0.17 + shift : 0.83 - shift), y: MapGeometry.gap + 6)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             if isCurrent {
                 CurrentGlow()
                     .position(x: x, y: middle)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            Button { onBowl(level) } label: {
+            Button {
+                feedback.tap()
+                onBowl(level)
+            } label: {
                 bowl(level: level, place: place, done: done, isCurrent: isCurrent, size: size)
                     .frame(width: max(size, 64), height: max(size, 64))
                     .contentShape(Circle())
@@ -616,6 +632,112 @@ private struct MapBowlRow: View {
         if done { text += ", " + slurpA11y("a11y.stars", "{n} stars", ["n": state.levelStars[level] ?? 1]) }
         if level > state.currentLevel { text += ", " + L("home.locked", ["n": level - 1]) }
         return text
+    }
+}
+
+/// Small things that lie on the table: chopsticks on a rest, a folded napkin, a sauce dish (app.js tableware()).
+private struct MapTableware: View {
+    let place: SlurpPlace
+    let level: Int
+
+    var body: some View {
+        Canvas { context, size in
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            switch level % 3 {
+            case 0: chopsticks(in: context)
+            case 1: napkin(in: context)
+            default: dish(in: context)
+            }
+        }
+        .frame(width: 120, height: 120)
+    }
+
+    /// Main colour, second colour and sauce of the place.
+    private var colors: (main: UInt32, light: UInt32, sauce: UInt32) {
+        switch place {
+        case .lanternRamen: return (0xC8332A, 0xFFCF6A, 0x5A1F0C)
+        case .trattoria: return (0x2F6FC4, 0xFFFFFF, 0xE8B52A)
+        case .phoGarden: return (0x3F8F4A, 0xF4FFD9, 0xC8331A)
+        case .beachUdonBar: return (0xFF7050, 0xFFF6DC, 0x7A3A12)
+        case .zeroG: return (0x8D6BFF, 0x6FF0FF, 0xFF5AA8)
+        case .royalBanquet: return (0x9C1440, 0xFFCF5A, 0xF2C14A)
+        }
+    }
+
+    private func shade(in context: GraphicsContext, x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
+        var soft = context
+        soft.addFilter(.blur(radius: 5))
+        soft.fill(Path(ellipseIn: CGRect(x: x - width, y: y - height, width: width * 2, height: height * 2)),
+                  with: .color(Color(hex: 0x1E0414, opacity: 0.32)))
+    }
+
+    private func line(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: x0, y: y0))
+        path.addLine(to: CGPoint(x: x1, y: y1))
+        return path
+    }
+
+    private func chopsticks(in base: GraphicsContext) {
+        var context = base
+        context.rotate(by: .radians(0.5 + Double(level % 4) * 0.5))
+        shade(in: context, x: 4, y: 6, width: 44, height: 14)
+        for o in [CGFloat(-6), CGFloat(6)] {
+            context.stroke(line(-40, o + 2, 40, o * 0.5 + 2), with: .color(Color(hex: 0x3A0F14)), style: StrokeStyle(lineWidth: 8, lineCap: .round))
+            context.stroke(line(-40, o, 40, o * 0.5), with: .color(Color(hex: colors.main)), style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
+            context.stroke(line(-40, o - 1.6, 40, o * 0.5 - 1.6), with: .color(Color.white.opacity(0.55)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            context.stroke(line(-31, o * 0.97, -27, o * 0.95), with: .color(Color(hex: colors.light)), style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
+        }
+        context.fill(Path(roundedRect: CGRect(x: 14, y: -13, width: 13, height: 27), cornerRadius: 6), with: .color(Color(hex: 0xC9B08A)))
+        context.fill(Path(roundedRect: CGRect(x: 14, y: -15, width: 13, height: 27), cornerRadius: 6), with: .color(Color(hex: 0xFFF4DE)))
+    }
+
+    private func napkin(in base: GraphicsContext) {
+        var context = base
+        context.rotate(by: .radians(-0.25 + Double(level % 5) * 0.12))
+        shade(in: context, x: 3, y: 6, width: 36, height: 32)
+        var back = Path()
+        back.move(to: CGPoint(x: -32, y: 26))
+        back.addQuadCurve(to: CGPoint(x: -28, y: -31), control: CGPoint(x: -34, y: -30))
+        back.addQuadCurve(to: CGPoint(x: 32, y: -26), control: CGPoint(x: 30, y: -32))
+        back.addQuadCurve(to: CGPoint(x: -32, y: 26), control: CGPoint(x: 4, y: 2))
+        back.closeSubpath()
+        context.fill(back, with: .color(Color(hex: colors.main)))
+        context.fill(back, with: .linearGradient(
+            Gradient(colors: [Color.white.opacity(0.28), Color.white.opacity(0), Color(hex: 0x1A0510, opacity: 0.22)]),
+            startPoint: CGPoint(x: -30, y: -30), endPoint: CGPoint(x: 30, y: 30)))
+        var front = Path()
+        front.move(to: CGPoint(x: -32, y: 26))
+        front.addQuadCurve(to: CGPoint(x: 28, y: 30), control: CGPoint(x: 2, y: 28))
+        front.addQuadCurve(to: CGPoint(x: 32, y: -26), control: CGPoint(x: 34, y: 0))
+        front.addQuadCurve(to: CGPoint(x: -32, y: 26), control: CGPoint(x: 4, y: 2))
+        front.closeSubpath()
+        context.fill(front, with: .color(Color(hex: colors.main)))
+        context.fill(front, with: .color(Color.white.opacity(0.14)))
+        var seam = Path()
+        seam.move(to: CGPoint(x: -25, y: 21))
+        seam.addLine(to: CGPoint(x: 24, y: 24))
+        seam.addLine(to: CGPoint(x: 27, y: -18))
+        context.stroke(seam, with: .color(Color(hex: colors.light, opacity: 0.9)), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+    }
+
+    private func dish(in base: GraphicsContext) {
+        shade(in: base, x: 3, y: 6, width: 28, height: 25)
+        func circle(_ radius: CGFloat, _ color: Color, x: CGFloat = 0, y: CGFloat = 0) {
+            base.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(color))
+        }
+        circle(26, Color(hex: colors.main), y: 3)
+        circle(26, Color(hex: 0x1A0510, opacity: 0.45), y: 3)
+        circle(26, Color(hex: colors.main))
+        circle(22.5, Color(hex: colors.light))
+        circle(20, Color(hex: 0x6A3A1A, opacity: 0.35))
+        circle(18.5, Color(hex: colors.sauce))
+        var shine = Path()
+        shine.addArc(center: .zero, radius: 13, startAngle: .radians(3.5), endAngle: .radians(4.6), clockwise: false)
+        base.stroke(shine, with: .color(Color.white.opacity(0.75)), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+        circle(2.5, Color.white.opacity(0.5), x: 5, y: 4)
+        circle(1.5, Color.white.opacity(0.5), x: -4, y: 7)
+        circle(1.5, Color.white.opacity(0.5), x: 8, y: -3)
     }
 }
 

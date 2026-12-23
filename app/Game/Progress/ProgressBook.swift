@@ -281,10 +281,13 @@ struct ProgressBook {
         if board.mode == .midnight {
             own.midnightRun?.continuesUsed += 1
             own.midnightRun?.hearts = numbers.midnightContinueHearts
+            own.openBoard?.state = board.state.map { SlurpEngine.revive($0, hearts: numbers.midnightContinueHearts) }
             events.append(.levelRevived(mode: board.mode.rawValue, level: 0))
             return numbers.midnightContinueHearts
         }
         own.openBoard?.usedRevive = true
+        // The saved board gets the hearts at once: a killed app must not come back to the lost board.
+        own.openBoard?.state = board.state.map { SlurpEngine.revive($0, hearts: numbers.reviveHearts) }
         events.append(.levelRevived(mode: board.mode.rawValue, level: board.level))
         return numbers.reviveHearts
     }
@@ -401,8 +404,14 @@ struct ProgressBook {
 
     /// A won Daily Bowl. First win of the day: 10 + 5 per star (+25 Hard) + 30, streak + 1,
     /// every 7th day of the streak 200 coins and one Chopsticks. Again on the same day: 5.
-    mutating func recordDailyWin(stars rawStars: Int, hard: Bool, now: Date) -> ProgressWin {
+    /// A bowl opened before midnight and finished after it counts for the day it belongs to.
+    mutating func recordDailyWin(stars rawStars: Int, hard: Bool, now clockNow: Date) -> ProgressWin {
         let stars = min(3, max(1, rawStars))
+        var now = clockNow
+        if let board = own.openBoard, board.mode == .daily, board.dayKey == yesterdayKey(clockNow),
+           let dayBefore = calendar.date(byAdding: .day, value: -1, to: clockNow) {
+            now = dayBefore
+        }
         own.openBoard = nil
         rollDay(now: now)
         let today = dayKey(now)

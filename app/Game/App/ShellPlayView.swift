@@ -48,6 +48,8 @@ struct ShellPlayView: View {
         var rim: String
         var paintingProgress: Int?
         var newPlace: String?
+        /// One more line on the panel (the end of the journey).
+        var message: String? = nil
         var next: ShellPlayExit.Kind
         var canDouble = true
     }
@@ -63,6 +65,12 @@ struct ShellPlayView: View {
     @State private var overlay: Overlay = .none
     @State private var didDouble = false
     @State private var isBusy = false
+    /// `begin` runs once per board. `.task` starts again when a full screen ad closes.
+    @State private var didBegin = false
+    /// The win, booked at the winning tap; the panel shows it after the painting and the ad.
+    @State private var bookedWin: ProgressWin?
+    /// Udo's hat of this board. The one-level trial ends with the win, the panel comes later.
+    @State private var wornHat: String?
     @State private var chopsticksOn = false
     @State private var note: String?
     @State private var startedAt = Date()
@@ -88,7 +96,7 @@ struct ShellPlayView: View {
     }
 
     /// ProgressModel.hatInPlay: the worn hat, or the one-level trial.
-    private var hat: String? { progress.hatOrNil }
+    private var hat: String? { didBegin ? wornHat : progress.hatOrNil }
     private var model: ProgressModel { progress.model }
 
     var body: some View {
@@ -124,6 +132,8 @@ struct ShellPlayView: View {
                 }
 
                 panel
+                    // While an ad loads or the consent questions run: no second tap, no other way out.
+                    .disabled(isBusy)
 
                 #if DEBUG
                 if DebugReadoutSwitch.isOn {
@@ -152,7 +162,7 @@ struct ShellPlayView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background, overlay == .none, !isTutorial { overlay = .pause }
+            if phase == .background, overlay == .none, !isTutorial, !stage.isOver { overlay = .pause }
         }
     }
 
@@ -208,7 +218,7 @@ struct ShellPlayView: View {
     private func chrome(layout: PlayLayout, width: CGFloat) -> some View {
         if case .tutorial(let step) = mode {
             TutorialOverlay(step: step, noodlesLeft: stage.noodlesLeft, udoPose: stage.udo, hat: hat) {
-                model.abandonBoard()
+                if !stage.isOver { model.abandonBoard() }
                 model.skipTutorial()
                 onExit(.map)
             }
@@ -232,7 +242,7 @@ struct ShellPlayView: View {
                 hat: hat,
                 chopsticksMode: chopsticksOn,
                 onPause: {
-                    guard overlay == .none else { return }
+                    guard overlay == .none, !stage.isOver else { return }
                     overlay = .pause
                 },
                 onHelper: useHelper,
@@ -242,6 +252,9 @@ struct ShellPlayView: View {
                     if isPreview {
                         // `-preview` has mock ads with no picture: show the prototype's grey "Ad banner" where one would be.
                         AdBannerPlaceholder(visible: director.showsBanner(currentLevel: mode.journeyLevel))
+                    } else if overlay != .none {
+                        // Never a live ad under or beside an open card (AdMob rules); the strip keeps its height.
+                        Color.clear
                     } else {
                         BannerSlot(level: mode.journeyLevel, width: width, height: layout.banner)
                     }
@@ -280,17 +293,19 @@ struct ShellPlayView: View {
                 painting: info.painting,
                 rim: info.rim,
                 paintingProgress: info.paintingProgress,
-                coins: info.coins,
+                coins: didDouble ? info.coins * 2 : info.coins,
                 newPlace: info.newPlace,
+                message: info.message,
                 canDouble: info.canDouble && !didDouble && director.offersRewarded,
                 onDouble: { Task { await doubleCoins() } },
-                onNext: { onExit(info.next.exit) }
+                onNext: { leaveResult { info.next.exit } }
             )
         case .fail(let left):
             FailScreen(
                 noodlesLeft: left,
                 canRevive: model.canRevive,
                 reviveCoins: model.numbers.reviveCoins,
+                isMidnight: mode == .midnight,
                 onReviveAd: { Task { await reviveByAd() } },
                 onReviveCoins: reviveByCoins,
                 onMap: { Task { await giveUp(retry: false) } },
@@ -319,10 +334,12 @@ struct ShellPlayView: View {
                 bestRun: result.best,
                 isNewBest: result.isNewBest,
                 coins: result.coins,
-                onMap: { onExit(.map) },
+                onMap: { leaveResult { .map } },
                 onPlayAgain: {
-                    model.startMidnightRun()
-                    onExit(.play(ShellPlayRequest(mode: .midnight)))
+                    leaveResult {
+                        model.startMidnightRun()
+                        return .play(ShellPlayRequest(mode: .midnight))
+                    }
                 }
             )
         }
@@ -368,12 +385,14 @@ struct ShellPlayView: View {
     // MARK: Start
 
     private func begin() async {
+        guard !didBegin else { return }
         startedAt = Date()
         let director = self.director
         stage.onMove = { [weak director] in director?.notePlay() }
         stage.onEvent = { event in
             Task { await handle(event) }
         }
+        stage.onWonAtOnce = { stars in bookWin(stars: stars) }
         stage.onHelperUsed = { helper in helperUsed(helper) }
         director.notePlay()
         services.haptics.prepare()
@@ -384,24 +403,19 @@ struct ShellPlayView: View {
             switch mode {
             case .tutorial(let step): model.beginPlay(.journey, level: step)
             case .journey(let level): model.beginPlay(.journey, level: level)
-            case .daily: model.beginPlay(.daily, level: 0, dayKey: model.daily.dayKey)
+            case .daily: model.beginPlay(.daily, level: 0)
             case .midnight: if model.midnightRun == nil { model.startMidnightRun() }
             }
         }
 
-        let world: Int
-        switch mode {
-        case .tutorial(let step): world = progress.level(step)?.world ?? 1
-        case .journey(let level): world = progress.level(level)?.world ?? SlurpPlace(level: level).rawValue
-        case .daily: world = model.daily.world
-        case .midnight: world = model.midnightBoardSpec?.world ?? 1
-        }
+        wornHat = progress.hatOrNil
+        didBegin = true
         let settings = progress.settingsValues
         stage.look = ShellBoardStage.Look(
-            rim: model.rimId(forWorld: world),
             showsGuide: settings.guideLine,
-            // Screen shake off is the game's own Reduce Motion (SlurpSettingsValues.screenShake).
-            reduceMotion: reduceMotion || !settings.screenShake
+            // The switch only stops the shaking (play.js `opt.motion`). All other motion follows the iPhone's Reduce Motion.
+            shakesScreen: settings.screenShake,
+            reduceMotion: reduceMotion
         )
         await stage.load(progress: model, audio: services.audio, haptics: services.haptics, resume: request.resume,
                          journey: { progress.level($0) })
@@ -433,7 +447,7 @@ struct ShellPlayView: View {
                 let numbers = model.numbers
                 overlay = .win(WinInfo(
                     stars: 3, title: nil, coins: numbers.winCoins + 3 * numbers.coinsPerStar,
-                    painting: progress.painting(level), rim: model.rimId(forWorld: world),
+                    painting: progress.painting(level), rim: stage.rim,
                     paintingProgress: (level - 1) % numbers.levelsPerPainting + 1, newPlace: nil, next: .level(level + 1)))
             }
         }
@@ -442,7 +456,7 @@ struct ShellPlayView: View {
     // MARK: Helpers
 
     private func useHelper(_ playHelper: PlayHelper) {
-        guard overlay == .none, stage.scene != nil else { return }
+        guard overlay == .none, stage.scene != nil, !stage.isOver else { return }
         let helper = ShellProgress.Helper(playHelper)
         guard progress.count(helper) > 0 else {
             setChopsticks(false)
@@ -500,15 +514,33 @@ struct ShellPlayView: View {
         }
     }
 
-    private func won(stars: Int) async {
-        setChopsticks(false)
+    /// Stars, coins and progress, written at the winning tap. Once per board.
+    private func bookWin(stars: Int) {
+        guard bookedWin == nil else { return }
         let seconds = max(0, Int(Date().timeIntervalSince(startedAt)))
         services.analytics.log(.levelWon(mode: mode.analyticsName, level: mode.journeyLevel ?? 0, stars: stars, seconds: seconds))
-        overlay = .waiting
-
         switch mode {
         case .tutorial(let step):
-            let win = model.recordJourneyWin(level: step, stars: stars, hard: false)
+            bookedWin = model.recordJourneyWin(level: step, stars: stars, hard: false)
+        case .journey(let level):
+            bookedWin = model.recordJourneyWin(level: level, stars: stars, hard: progress.isHard(level))
+        case .daily:
+            bookedWin = model.recordDailyWin(stars: stars, hard: stage.level?.hard ?? false)
+        case .midnight:
+            break
+        }
+    }
+
+    /// The painting has been shown: the ad the rules allow, then the panel.
+    private func won(stars: Int) async {
+        setChopsticks(false)
+        overlay = .waiting
+        // Normally booked already; a won board saved by an older build comes here first.
+        bookWin(stars: stars)
+        guard let win = bookedWin else { return }
+
+        switch mode {
+        case .tutorial:
             if !win.showsWinPanel, let next = win.nextTutorialStep {
                 onExit(.play(ShellPlayRequest(mode: .tutorial(step: next))))
                 return
@@ -516,15 +548,13 @@ struct ShellPlayView: View {
             // Levels 1-3 never show a forced ad, also not after the tutorial.
             overlay = .win(winInfo(win, title: L("onb.done"), next: .map, canDouble: false))
         case .journey(let level):
-            let win = model.recordJourneyWin(level: level, stars: stars, hard: progress.isHard(level))
             let sawAd = await director.levelWon(level: level)
-            await services.askConsentIfDue(currentLevel: level)
-            overlay = .win(winInfo(win, title: nil, next: win.nextLevel.map { .level($0) } ?? .map, canDouble: win.coins > 0))
+            var info = winInfo(win, title: nil, next: win.nextLevel.map { .level($0) } ?? .map, canDouble: win.coins > 0)
+            if win.isFirstWin, level == model.numbers.levelCount { info.message = L("home.done") }
+            overlay = .win(info)
             askForReviewIfRight(level: level, stars: win.stars, sawAd: sawAd)
         case .daily:
-            let win = model.recordDailyWin(stars: stars, hard: stage.level?.hard ?? false)
             await director.levelWon(level: nil)
-            await services.askConsentIfDue(currentLevel: nil)
             overlay = .win(winInfo(win, title: nil, next: .daily, canDouble: win.coins > 0))
         case .midnight:
             break
@@ -537,13 +567,24 @@ struct ShellPlayView: View {
             stars: win.stars,
             title: title,
             coins: win.coins,
-            painting: isJourney ? win.paintingIndex : (stage.level?.picture ?? win.paintingIndex),
-            rim: model.rimId(forWorld: stage.place.rawValue),
+            painting: isJourney ? win.paintingIndex : stage.picture,
+            rim: stage.rim,
             paintingProgress: isJourney && win.paintingProgress > 0 ? win.paintingProgress : nil,
             newPlace: win.newWorld.flatMap { SlurpPlace(rawValue: $0)?.name },
             next: next,
             canDouble: canDouble
         )
+    }
+
+    /// Next, Map or Play again on a result panel. The consent questions wait for this tap, so they never stand between
+    /// the last noodle and the stars. After level 3 they come here, and the first ad can be loaded during level 4.
+    private func leaveResult(_ exit: @escaping () -> ShellPlayExit) {
+        guard !isBusy else { return }
+        isBusy = true
+        Task {
+            await services.askConsentIfDue(currentLevel: mode.journeyLevel)
+            onExit(exit())
+        }
     }
 
     private func lost(left: Int) async {
@@ -621,7 +662,6 @@ struct ShellPlayView: View {
         }
         overlay = .waiting
         await director.endlessRunEnded()
-        await services.askConsentIfDue(currentLevel: nil)
         overlay = .midnightOver(result)
     }
 

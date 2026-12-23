@@ -331,9 +331,13 @@ struct ScrGlossyButton: View {
     /// What VoiceOver reads instead of the title (a bare price: "400 coins").
     var spokenLabel: String? = nil
     let action: () -> Void
+    @Environment(\.slurpFeedback) private var feedback
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            feedback.tap()
+            action()
+        } label: {
             HStack(spacing: 6) {
                 if let icon {
                     Image(icon).resizable().scaledToFit().frame(width: fontSize + 6, height: fontSize + 6)
@@ -398,9 +402,11 @@ struct ScrGlossyStyle: ButtonStyle {
 struct ScrSwitch: View {
     let label: String
     @Binding var isOn: Bool
+    @Environment(\.slurpFeedback) private var feedback
 
     var body: some View {
         Button {
+            feedback.tap()
             isOn.toggle()
         } label: {
             HStack(spacing: 12) {
@@ -467,6 +473,7 @@ struct ScrDashedDivider: View {
 struct ScrTabs<Tab: Hashable>: View {
     let tabs: [(Tab, String)]
     @Binding var selection: Tab
+    @Environment(\.slurpFeedback) private var feedback
 
     var body: some View {
         HStack(spacing: 8) {
@@ -475,6 +482,7 @@ struct ScrTabs<Tab: Hashable>: View {
                 let title = item.1
                 let isOn = tab == selection
                 Button {
+                    feedback.tap()
                     selection = tab
                 } label: {
                     Text(title)
