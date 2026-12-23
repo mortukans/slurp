@@ -17,6 +17,7 @@ struct Dbg {
     var blocked: CGPoint?
     var fps = 0
     var mem = 0.0
+    var coins = -1
 
     init?(_ label: String) {
         guard label.contains("st=") else { return nil }
@@ -28,6 +29,7 @@ struct Dbg {
             case "mode": mode = kv[1]
             case "st": st = kv[1]
             case "ov": ov = kv[1]
+            case "c": coins = Int(kv[1]) ?? -1
             case "ad": ad = kv[1] == "1"
             case "h": hearts = Int(kv[1]) ?? 0
             case "left": left = Int(kv[1]) ?? 0
@@ -772,8 +774,10 @@ final class BugTests: SlurpDriver {
     }
 
     /// Live app on a fresh journey board: leaves a board that came back after a relaunch, then Play on the map.
-    func freshLiveBoard() {
-        launch([], live: true)
+    /// C01 retest: live save seeded to level 12 finished (`-liveseed 12`, DEBUG), so the board is level 13: it costs
+    /// hearts (levels 1-5 are safe by design) and Midnight Menu is open.
+    func freshLiveBoard(seed: Int = 12) {
+        launch(["-liveseed", "\(seed)"], live: true)
         passSplash()
         pause(2)
         if readDbg() != nil {
@@ -831,26 +835,43 @@ final class BugTests: SlurpDriver {
         _ = waitFor("fail", max: 6)
         pause(2)
         relaunchAfterKill("B-001-fail")
+        let d = readDbg()
+        step("CHECK C01-02 fail panel back after kill: \(d?.ov == "fail" ? "PASS" : "FAIL") (ov=\(d?.ov ?? "-"), h=\(d?.hearts ?? -1))")
     }
 
     func testB002PauseDuringWinDrain() {
-        launch(["-screen", "board", "-level", "87"])
-        pause(2)
-        _ = play(until: 120, untilLeft: 2)
-        let pauseButton = button("Pause")
-        let pausePoint = pauseButton.exists ? CGPoint(x: pauseButton.frame.midX, y: pauseButton.frame.midY) : CGPoint(x: 40, y: 80)
-        step("CLIP-START B-002 (pause during win drain)")
-        pause(2)
-        finishBoard()
-        pause(0.2)
-        step("tap Pause during the drain")
-        tap(pausePoint)
-        pause(1.5)
-        screenshot("B-002")
-        tapButton("Go to map")
-        pause(4)
-        screenshot("B-002-map")
-        pause(2)
+        // C01-01: last tap and Pause in the same moment, 10 times (preview save, level 87 player): the win panel
+        // must come every time, never the pause panel.
+        var passes = 0
+        for round in 1...10 {
+            launch(["-screen", "board", "-level", "\(80 + round)"])
+            pause(2)
+            if play(until: 120, untilLeft: 1) == "rule" {
+                tapButton("Got it")
+                _ = play(until: 120, untilLeft: 1)
+            }
+            let pauseButton = button("Pause")
+            let pausePoint = pauseButton.exists ? CGPoint(x: pauseButton.frame.midX, y: pauseButton.frame.midY) : CGPoint(x: 40, y: 80)
+            if round == 1 { step("CLIP-START B-002 (pause during win drain, 10 rounds)") }
+            finishBoard()
+            tap(pausePoint)
+            step("round \(round): tap Pause right after the last slurp")
+            pause(1.0)
+            let during = readDbg()?.ov ?? "-"
+            let end = Date().addingTimeInterval(20)
+            var ov = during
+            while Date() < end {
+                if !handleInterruptions(adsToo: true) { pause(0.5) }
+                ov = readDbg()?.ov ?? "-"
+                if ov == "win" || ov == "pause" { break }
+            }
+            let ok = ov == "win" && during != "pause"
+            if ok { passes += 1 }
+            step("round \(round): overlay right after = \(during), then \(ov): \(ok ? "PASS" : "FAIL")")
+            if round == 1 { screenshot("B-002") }
+            app.terminate()
+        }
+        step("CHECK C01-01 pause during drain: \(passes)/10 PASS")
     }
 
     func testB003ReviveThenKill() {
@@ -859,31 +880,38 @@ final class BugTests: SlurpDriver {
         _ = waitFor("fail", max: 6)
         pause(2)
         step("CLIP-START B-003 (revive, then kill)")
+        let before = readDbg()?.coins ?? -1
         pause(2)
-        if !tapButton("Use 90 coins", wait: 3) {
-            if tapButton("Watch an ad", wait: 3) { waitThroughAd(max: 90) }
+        if !tapButton("coins", wait: 3) {
+            if tapButton("Get 2 hearts", wait: 3) { waitThroughAd(max: 90) }
         }
         pause(2)
-        step("revived, hearts \(readDbg()?.hearts ?? -1)")
+        let after = readDbg()
+        step("revived, hearts \(after?.hearts ?? -1), coins \(before) -> \(after?.coins ?? -1)")
         relaunchAfterKill("B-003")
+        let d = readDbg()
+        step("CHECK C01-03 revive survives a kill: \(d?.hearts == 2 && d?.ov == "none" ? "PASS" : "FAIL") (h=\(d?.hearts ?? -1), ov=\(d?.ov ?? "-"), coins=\(d?.coins ?? -1))")
     }
 
     func testB004MidnightKill() {
-        launch([], live: true)
+        // C01-05 / C01-10 (RETEST A5): Midnight bowl 3, kill, start: same bowl, same noodles; then lose: one plum
+        // button "Kitchen closed", ad, end panel. Live save seeded past level 10 so Midnight Menu is open.
+        launch(["-liveseed", "12"], live: true)
         passSplash()
         pause(2)
         if readDbg() != nil { tapButton("Pause"); tapButton("Go to map"); pause(2) }
         tapButton("Midnight")
         pause(2)
         tapButton("Start")
-        let end = Date().addingTimeInterval(90)
+        let end = Date().addingTimeInterval(180)
         while Date() < end {
-            if let d = readDbg(), d.mode.hasPrefix("midnight:"), d.mode != "midnight:1" { break }
+            _ = handleInterruptions(adsToo: true)
+            if let d = readDbg(), d.mode == "midnight:3" { break }
             _ = play(until: 3)
         }
-        step("CLIP-START B-004 (Midnight run, kill) \(readDbg()?.mode ?? "?")")
-        pause(1)
-        _ = play(until: 4)
+        _ = play(until: 2, untilLeft: max(1, (readDbg()?.left ?? 4) - 3))
+        let before = readDbg()
+        step("CLIP-START B-004 (Midnight run, kill) \(before?.raw ?? "?")")
         pause(1)
         step("KILL the app (terminate)")
         app.terminate()
@@ -892,10 +920,28 @@ final class BugTests: SlurpDriver {
         passSplash()
         pause(4)
         screenshot("B-004")
-        tapButton("Midnight")
-        pause(3)
+        if readDbg() == nil {
+            tapButton("Midnight")
+            pause(2)
+            tapButton("Start")
+            pause(4)
+        }
+        let after = readDbg()
+        step("after reopen: \(after?.raw ?? "no board")")
+        let same = after?.mode == before?.mode && after?.left == before?.left && after?.hearts == before?.hearts
+        step("CHECK C01-05 Midnight run survives a kill: \(same ? "PASS" : "FAIL")")
         screenshot("B-004-menu")
+        _ = bonk(after?.hearts ?? 3)
+        _ = waitFor("fail", max: 6)
         pause(2)
+        screenshot("C01-10-midnight-fail")
+        let tryAgain = button("Try again").exists
+        step("CHECK C01-10 no 'Try again' in the Midnight fail panel: \(tryAgain ? "FAIL" : "PASS")")
+        tapButton("Kitchen closed")
+        waitThroughAd(max: 70)
+        pause(3)
+        screenshot("C01-10-midnight-over")
+        step("after Kitchen closed: \(readDbg()?.ov ?? "-")")
     }
 
     func testB005UdoPose() {
@@ -911,6 +957,13 @@ final class BugTests: SlurpDriver {
         pause(4)
         screenshot("B-005-hurt")
         pause(2)
+        // C01-06: 25 s without a touch: asleep. Then a touch: awake.
+        step("waiting 25 s without a touch")
+        pause(25)
+        screenshot("C01-06-asleep")
+        if let d = readDbg(), let p = d.next { tap(p) }
+        pause(1.5)
+        screenshot("C01-06-awake")
     }
 
     func testB007ScreenShakeOff() {
@@ -964,14 +1017,57 @@ final class BugTests: SlurpDriver {
         launch(["-screen", "midnightplay"])
         pause(3)
         _ = bonk(2)
-        step("CLIP-START B-010 (Midnight fail panel, Try again)")
+        step("CLIP-START B-010 (Midnight fail panel: one plum button, C01-10)")
         pause(2)
         _ = bonk(1)
         _ = waitFor("fail", max: 6)
         pause(2.5)
-        tapButton("Try again")
+        screenshot("B-010-panel")
+        step("CHECK C01-10 Try again shown: \(button("Try again").exists ? "yes (FAIL)" : "no (PASS)"), Kitchen closed shown: \(button("Kitchen closed").exists)")
+        tapButton("Kitchen closed")
         pause(6)
         screenshot("B-010")
+        step("after Kitchen closed: \(readDbg()?.ov ?? "-")")
         pause(2)
+    }
+
+    /// C01-04 (RETEST A4): win with an ad, then Double coins: the coins are really paid.
+    func testC01DoubleCoins() {
+        launch(["-screen", "board", "-level", "30"])
+        pause(2)
+        step("CLIP-START C01-04 (Double coins after an ad)")
+        var result = play(until: 120)
+        if result == "rule" { tapButton("Got it"); result = play(until: 120) }
+        _ = waitFor("win", max: 30)
+        pause(2)
+        let before = readDbg()?.coins ?? -1
+        step("win panel, coins \(before)")
+        screenshot("C01-04-win")
+        if tapButton("Double coins", wait: 4) {
+            waitThroughAd(max: 70)
+            pause(3)
+        }
+        let after = readDbg()?.coins ?? -1
+        screenshot("C01-04-doubled")
+        step("CHECK C01-04 Double coins pays: coins \(before) -> \(after): \(after > before ? "PASS" : "FAIL")")
+    }
+
+    /// C01-19 (RETEST A7): Hint and Peek, two quick taps each: one less.
+    func testC01HelperDoubleTap() {
+        launch(["-screen", "board", "-level", "26"])
+        pause(3)
+        step("CLIP-START C01-19 (helper double taps)")
+        for name in ["Hint", "Peek"] {
+            let b = button(name)
+            guard b.waitForExistence(timeout: 5) else { step("button '\(name)' NOT FOUND"); continue }
+            let before = b.label + " " + ((b.value as? String) ?? "")
+            b.tap()
+            b.tap()
+            pause(2.5)
+            let after = button(name).label + " " + ((button(name).value as? String) ?? "")
+            step("CHECK C01-19 \(name) double tap: before '\(before)', after '\(after)'")
+            screenshot("C01-19-\(name.lowercased())")
+            pause(6)
+        }
     }
 }

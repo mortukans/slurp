@@ -132,6 +132,12 @@ struct ShellLaunch {
     static func makeProgress(services: GameServices, launch: ShellLaunch) -> ShellProgress {
         let progress = ShellProgress.make(services: services, seeded: launch.seedsProgress)
         #if DEBUG
+        // Review helper (C01 retest, DEBUG only): `-liveseed N` on the LIVE save (no -preview) marks levels 1...N as
+        // finished once, so kill tests can run on a level that costs hearts (1-5 are safe) and with Midnight Menu
+        // open (after level 10). Does nothing when the save is already past N.
+        if !hasDebugFlag("-preview"), let text = value("-liveseed"), let level = Int(text), (1...299).contains(level) {
+            progress.seedLiveForReview(level: level)
+        }
         if let level = launch.debugRuleSeenLevel, let rule = progress.level(level)?.intro {
             progress.model.markRuleCardSeen(rule)
         }

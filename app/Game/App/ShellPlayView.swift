@@ -144,7 +144,8 @@ struct ShellPlayView: View {
                     let insets = layout.boardInsets()
                     DebugReadout(stage: stage,
                                  origin: CGPoint(x: global.x + insets.leading, y: global.y + insets.top),
-                                 overlay: debugOverlayName, isShowingAd: director.isShowingAd, mode: debugModeName)
+                                 overlay: debugOverlayName, isShowingAd: director.isShowingAd, mode: debugModeName,
+                                 coins: { [progress] in progress.coins })
                 }
                 #endif
             }

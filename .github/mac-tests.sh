@@ -96,8 +96,8 @@ now() { python3 -c 'import time; print("%.3f" % time.time())'; }
 uitest() { # name test  (output to log and stdout)
   xcodebuild test-without-building "${XU[@]}" -only-testing:"$2" -resultBundlePath "$OUT/xcres-tmp/$1.xcresult" 2>&1 | tee "$OUT/logs/uitest-$1.txt" >/dev/null
 }
-record() { # name test [stop-marker]
-  local name=$1 test=$2 stop=${3:-}
+record() { # name test [stop-marker] [max-seconds]
+  local name=$1 test=$2 stop=${3:-} maxs=${4:-0}
   local log="$OUT/logs/uitest-$name.txt"
   : > "$log"
   xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/$name.mp4" > "$RAW/$name.rec.txt" 2>&1 &
@@ -107,7 +107,19 @@ record() { # name test [stop-marker]
   stamp "record $name ($test)"
   uitest "$name" "$test" &
   local xp=$!
-  if [ -n "$stop" ]; then
+  if [ "$maxs" -gt 0 ]; then
+    local t0=$(date +%s)
+    while kill -0 $xp 2>/dev/null; do
+      [ -n "$stop" ] && grep -qF "[MARK] $stop" "$log" && break
+      if [ $(( $(date +%s) - t0 )) -gt "$maxs" ]; then
+        stamp "record $name: time cap ${maxs}s reached, stopping the test"
+        pkill -INT -P $xp 2>/dev/null; kill -INT $xp 2>/dev/null; sleep 5
+        pkill -f "xcres-tmp/$name.xcresult" 2>/dev/null || true
+        break
+      fi
+      sleep 1
+    done
+  elif [ -n "$stop" ]; then
     while kill -0 $xp 2>/dev/null; do grep -qF "[MARK] $stop" "$log" && break; sleep 1; done
   else
     wait $xp || true
@@ -263,6 +275,29 @@ perf)
     grep -h "\[PERF\]" "$OUT/logs/perf-stream.txt" || echo "(no lines)"; } > "$OUT/logs/performance-rebuild.txt"
   cat "$OUT/logs/performance-rebuild.txt"
   stamp "perf done"
+  ;;
+
+c01)
+  # C01 retest (RETEST.md part A), most important first. Live = AdMob test ads, real save.
+  logstart
+  fresh_install
+  record 01-first-start SlurpUITests/RecordTests/test01FirstStart "" 900
+  record B-001 SlurpUITests/BugTests/testB001KillDuringWinDrain "" 600
+  record B-001-fail SlurpUITests/BugTests/testB001KillOnFailPanel "" 600
+  record B-003 SlurpUITests/BugTests/testB003ReviveThenKill "" 600
+  record B-004 SlurpUITests/BugTests/testB004MidnightKill "" 900
+  stamp "c01 live kill tests done"
+  record B-002 SlurpUITests/BugTests/testB002PauseDuringWinDrain "" 1500
+  record C01-04 SlurpUITests/BugTests/testC01DoubleCoins "" 400
+  record C01-19 SlurpUITests/BugTests/testC01HelperDoubleTap "" 300
+  record B-005 SlurpUITests/BugTests/testB005UdoPose "" 300
+  record B-010 SlurpUITests/BugTests/testB010MidnightTryAgain "" 300
+  record B-008 SlurpUITests/BugTests/testB008FirstRewardedTap "" 300
+  stamp "c01 preview tests done"
+  fresh_install
+  record 02-ads-levels-4-to-8 SlurpUITests/RecordTests/test02LiveAdsRun end-02 1500
+  stamp "c01 recordings done"
+  finish_recordings "C01 retest: live kill tests (-liveseed 12), preview checks, then a fresh live install for levels 4+ with AdMob test ads"
   ;;
 
 smoke)

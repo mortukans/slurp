@@ -223,6 +223,18 @@ final class ShellProgress: ObservableObject {
         for _ in 0..<7 { _ = model.placeKitchenItem() }
         services.save.update { $0.coins = 1240 }
     }
+
+    #if DEBUG
+    /// `-liveseed N` (ShellLaunch, DEBUG only): levels 1...N finished with 3 stars, tutorial done, once.
+    func seedLiveForReview(level: Int) {
+        guard services.save.data.highestLevelFinished < level else { return }
+        services.save.update { data in
+            data.tutorialDone = true
+            data.highestLevelFinished = level
+            for done in 1...level { data.stars[done] = 3 }
+        }
+    }
+    #endif
 }
 
 extension ProgressHelper {

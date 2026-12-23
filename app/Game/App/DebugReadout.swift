@@ -77,6 +77,8 @@ struct DebugReadout: View {
     let overlay: String
     let isShowingAd: Bool
     let mode: String
+    /// The wallet, read live (C01 retest: Double coins pays, a revive with coins pays once).
+    var coins: () -> Int = { -1 }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.2)) { _ in
@@ -110,7 +112,8 @@ struct DebugReadout: View {
             "nx=\(point(scene?.coachPointInView()))",
             "bk=\(point(scene?.debugBlockedPointInView()))",
             "fps=\(meter.fps)",
-            String(format: "mem=%.1f", meter.memoryMB)
+            String(format: "mem=%.1f", meter.memoryMB),
+            "c=\(coins())"
         ]
         return parts.joined(separator: ";")
     }
