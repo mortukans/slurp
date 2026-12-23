@@ -355,7 +355,17 @@ EOF
 live)
   logstart
   fresh_install
-  # Live save (no -preview), AdMob test ads.
+  # Live save (no -live-ads)
+  logstart
+  fresh_install
+  # Rerun of the two live recordings only (the consent form handler tapped a hidden leftover form in the last run).
+  record 01-first-start SlurpUITests/RecordTests/test01FirstStart
+  record 02-ads-levels-4-to-8 SlurpUITests/RecordTests/test02LiveAdsRun end-02
+  stamp "live-ads recordings done"
+  finish_recordings "LIVE session: AdMob test ads, real save, fresh install. Tutorial levels 1-3, then levels 4-20 in a row, then level 2 again"
+  ;;
+
+preview), AdMob test ads.
   record 01-first-start SlurpUITests/RecordTests/test01FirstStart
   record 02-ads-levels-4-to-8 SlurpUITests/RecordTests/test02LiveAdsRun end-02
   record 08-stress SlurpUITests/RecordTests/test08Stress

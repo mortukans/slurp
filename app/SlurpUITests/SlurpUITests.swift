@@ -131,6 +131,8 @@ class SlurpDriver: XCTestCase {
     }
 
     /// System alerts (tracking), the UMP consent form, and the close button of a full-screen ad.
+    var consentTaps = 0
+
     @discardableResult
     func handleInterruptions(adsToo: Bool) -> Bool {
         let alert = springboard.alerts.firstMatch
@@ -144,22 +146,28 @@ class SlurpDriver: XCTestCase {
         }
         // The UMP form is a web view: its buttons may show up as buttons, links or plain elements, and only
         // after the page finished loading. Search every element type by label, web views first.
+        // The form shows once per install. After a few taps it is gone, but its hidden web view can stay in the
+        // accessibility tree; stop looking then, or the test taps a ghost forever.
+        if consentTaps >= 3 { return false }
+        let screen = app.frame
         let consentLabels = ["Do not consent", "Don't consent", "Do Not Consent", "Do not Consent"]
         let consentPredicate = NSPredicate(format: "label IN %@", consentLabels)
         for root in [app.webViews.firstMatch, app as XCUIElement] where root.exists {
             let b = root.descendants(matching: .any).matching(consentPredicate).firstMatch
-            if b.exists && b.isHittable {
-                step("consent form: tap '\(b.label)'")
+            if b.exists && b.isHittable && screen.intersects(b.frame) && b.frame.width > 1 {
+                consentTaps += 1
+                step("consent form: tap '\(b.label)' (\(consentTaps))")
                 b.tap()
                 pause(1.5)
                 return true
             }
         }
-        if app.webViews.firstMatch.exists,
+        if app.webViews.firstMatch.exists, screen.intersects(app.webViews.firstMatch.frame),
            app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'asks for your consent'")).firstMatch.exists {
             // Fallback: the form is on screen but the button is not exposed; tap the second blue button by position.
             let f = app.webViews.firstMatch.frame
-            step("consent form: button not exposed, tap 'Do not consent' by position")
+            consentTaps += 1
+            step("consent form: button not exposed, tap 'Do not consent' by position (\(consentTaps))")
             tap(CGPoint(x: f.midX, y: f.minY + f.height * 0.885))
             pause(1.5)
             return true
