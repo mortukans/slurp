@@ -58,6 +58,31 @@ struct ShellRoot: View {
     }
 
     var body: some View {
+        // Split in two (C01): Xcode 26.6 on CI could not type-check the whole chain in reasonable time.
+        content
+            .environment(\.theme, services.theme)
+            .environment(\.slurpFeedback, feedback)
+            .environmentObject(services)
+            .environmentObject(services.economy)
+            .environmentObject(services.store)
+            .environmentObject(services.director)
+            .environmentObject(services.consent)
+            .environmentObject(services.save)
+            .task { await services.start() }
+            .task {
+                // Day rollover while the app stays open (ProgressModel.refreshDay, once a minute).
+                while !Task.isCancelled {
+                    refreshDay()
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                services.scenePhaseChanged(to: phase)
+                if phase == .active { refreshDay() }
+            }
+    }
+
+    private var content: some View {
         ZStack {
             SlurpPalette.night.ignoresSafeArea()
             screen
@@ -78,32 +103,20 @@ struct ShellRoot: View {
             if new != nil { Sound.play(.popup) }
         }
         .onChange(of: route, initial: true) { _, new in
-            director.holdsAppOpen = new == .pass || new == .splash
+            director.holdsAppOpen = Self.holdsAppOpen(new)
         }
         .onChange(of: progress.notice) { _, text in
             guard let text = text else { return }
             note = text
             progress.notice = nil
         }
-        .environment(\.theme, services.theme)
-        .environment(\.slurpFeedback, feedback)
-        .environmentObject(services)
-        .environmentObject(services.economy)
-        .environmentObject(services.store)
-        .environmentObject(services.director)
-        .environmentObject(services.consent)
-        .environmentObject(services.save)
-        .task { await services.start() }
-        .task {
-            // Day rollover while the app stays open (ProgressModel.refreshDay, once a minute).
-            while !Task.isCancelled {
-                refreshDay()
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            services.scenePhaseChanged(to: phase)
-            if phase == .active { refreshDay() }
+    }
+
+    /// No app open ad on the pass page and on the start screen (C01-40).
+    private static func holdsAppOpen(_ route: ShellRoute) -> Bool {
+        switch route {
+        case .pass, .splash: return true
+        default: return false
         }
     }
 
