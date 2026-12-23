@@ -218,7 +218,7 @@ struct SlurpShopScreen: View {
             ScrCoinStack(size: offer.size)
                 .frame(width: 84, height: 66)
             Group {
-                Text("\(offer.coins)")
+                Text(verbatim: String(offer.coins))
                     .font(SlurpFont.display(17))
                     .foregroundStyle(ScrColor.text)
                 Text(offer.name)

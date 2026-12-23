@@ -167,7 +167,8 @@ struct ScrHudPill: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 32, height: 32)
-            Text("\(value)")
+            // "1240" as on the map and in the prototype: an Int in a LocalizedStringKey would be grouped ("1,240"), B-034.
+            Text(verbatim: String(value))
                 .font(SlurpFont.display(17))
                 .foregroundStyle(.white)
                 .monospacedDigit()
