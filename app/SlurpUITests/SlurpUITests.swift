@@ -142,14 +142,27 @@ class SlurpDriver: XCTestCase {
                 return true
             }
         }
-        for label in ["Do not consent", "Don't consent", "Do Not Consent"] {
-            let b = app.buttons[label]
-            if b.exists {
-                step("consent form: tap '\(label)'")
+        // The UMP form is a web view: its buttons may show up as buttons, links or plain elements, and only
+        // after the page finished loading. Search every element type by label, web views first.
+        let consentLabels = ["Do not consent", "Don't consent", "Do Not Consent", "Do not Consent"]
+        let consentPredicate = NSPredicate(format: "label IN %@", consentLabels)
+        for root in [app.webViews.firstMatch, app as XCUIElement] where root.exists {
+            let b = root.descendants(matching: .any).matching(consentPredicate).firstMatch
+            if b.exists && b.isHittable {
+                step("consent form: tap '\(b.label)'")
                 b.tap()
                 pause(1.5)
                 return true
             }
+        }
+        if app.webViews.firstMatch.exists,
+           app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'asks for your consent'")).firstMatch.exists {
+            // Fallback: the form is on screen but the button is not exposed; tap the second blue button by position.
+            let f = app.webViews.firstMatch.frame
+            step("consent form: button not exposed, tap 'Do not consent' by position")
+            tap(CGPoint(x: f.midX, y: f.minY + f.height * 0.885))
+            pause(1.5)
+            return true
         }
         if adsToo {
             // Never our own "Close"/"Skip" buttons: this runs only while the readout says an ad is on (or is hidden by one).
@@ -174,7 +187,9 @@ class SlurpDriver: XCTestCase {
             let d = readDbg()
             if let d = d, !d.ad, d.ov != "waiting" { return }
             if let d = d, !d.ad {
-                // Between the end of a board and its panel (or the next tutorial step): no ad on screen.
+                // Between the end of a board and its panel (or the next tutorial step): no ad on screen,
+                // but Google's consent form or Apple's tracking alert may be up (they don't count as an ad).
+                if handleInterruptions(adsToo: false) { continue }
                 pause(0.4)
                 continue
             }
