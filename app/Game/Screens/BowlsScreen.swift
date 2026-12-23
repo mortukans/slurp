@@ -198,7 +198,7 @@ struct BowlsScreen: View {
             ForEach(rims) { rim in
                 Tile(selected: rim.state == .inUse) {
                     VStack(spacing: 6) {
-                        Image(rim.image)
+                        NoodleBowlArt.picture(rim.image)
                             .resizable()
                             .scaledToFit()
                             .frame(width: 92, height: 92)

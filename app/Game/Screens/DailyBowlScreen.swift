@@ -49,10 +49,11 @@ struct DailyBowlScreen: View {
     var body: some View {
         ScrOverlayPanel(title: L("daily.title"), onClose: onClose) { compact in
             VStack(spacing: compact ? 8 : 12) {
-                Image(isDoneToday ? bowlImage.replacingOccurrences(of: "_full", with: "_empty") : bowlImage)
+                // Full with noodles until today's bowl is eaten (app.js daily(): bowlImg(..., 168, !done)).
+                NoodleBowlArt.picture(isDoneToday ? bowlImage.replacingOccurrences(of: "_full", with: "_empty") : bowlImage)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: compact ? 118 : 156, height: compact ? 118 : 156)
+                    .frame(width: compact ? 118 : 168, height: compact ? 118 : 168)
                     .accessibilityHidden(true)
                 ScrPanelText(text: L("daily.text"), size: 17)
                 weekRow
