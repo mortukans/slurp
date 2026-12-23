@@ -266,10 +266,8 @@ extension SlurpBoardScene {
         let t = now
         combo = t - comboAt < timing.comboWindow / 1000 ? combo + 1 : 1
         comboAt = t
-        let step = min(5, combo)
-        onSound?(engine.level.noodles[i].path.count > 5 ? "slurp_long" : "slurp_short")
-        if combo >= 2 { onSound?("combo\(step)") }
-        onHaptic?(.slurp)
+        // slurp_short / slurp_long at combo pitch, combo2...combo5 from the 2nd slurp in a row, and the slurp haptic.
+        Sound.slurp(cells: engine.level.noodles[i].path.count, combo: combo)
         onSlurp?(count, combo)
         if combo == 3 || combo == 5 || combo == 8 || (combo > 8 && combo % 5 == 0) {
             let text: String

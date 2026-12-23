@@ -212,22 +212,23 @@ final class ShellBoardStage: ObservableObject {
         scene?.setChopsticks(on)
     }
 
-    /// ADAPTER (one place): the board's sound names to AudioManager. The feel agent may change AudioManager.
+    /// The board's sound names, sound only (its haptics come through onHaptic). Unknown names are ignored.
     private func playSound(_ name: String) {
-        audio?.play(SoundName(name))
+        if let event = SoundEvent(rawValue: name) { Sound.play(event, haptic: false) }
     }
 
-    /// ADAPTER (one place): the board's haptic kinds to Haptics (GAME-DESIGN 11: slurp light, bonk medium,
-    /// ice soft, burn rigid, win success). The feel agent may change Haptics.
+    /// The board's haptic kinds: the haptic of the matching sound event (SoundSpec.table, GAME-DESIGN 11).
     private func buzz(_ kind: SlurpBoardScene.Buzz) {
-        guard let haptics = haptics else { return }
+        let event: SoundEvent
         switch kind {
-        case .tap, .slurp: haptics.tap()
-        case .bump: haptics.thump()
-        case .burn: haptics.boom()
-        case .frozen: haptics.tick()
-        case .win: haptics.success()
+        case .tap: event = .button
+        case .slurp: event = .slurpShort
+        case .bump: event = .bonk
+        case .burn: event = .burn
+        case .frozen: event = .iceCrack
+        case .win: event = .win
         }
+        Sound.haptic(event.spec.haptic)
     }
 
     private func say(_ kind: String, _ number: Int) {

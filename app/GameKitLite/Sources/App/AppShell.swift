@@ -234,8 +234,7 @@ struct HomeScreen: View {
     }
 
     private func tap(_ action: () -> Void) {
-        services.audio.play(.button)
-        services.haptics.tap()
+        Sound.play(.button)
         action()
     }
 }

@@ -66,6 +66,10 @@ struct ShellRoot: View {
             }
         }
         .toast($note)
+        .dynamicTypeSize(...SlurpTypeCap.page)
+        .onChange(of: sheet) { _, new in
+            if new != nil { Sound.play(.popup) }
+        }
         .environment(\.theme, services.theme)
         .environment(\.slurpFeedback, feedback)
         .environmentObject(services)
@@ -90,12 +94,7 @@ struct ShellRoot: View {
 
     /// Every kit button: the button sound and a light haptic.
     private var feedback: SlurpFeedback {
-        let audio = services.audio
-        let haptics = services.haptics
-        return SlurpFeedback {
-            audio.play(.button)
-            haptics.tap()
-        }
+        SlurpFeedback { Sound.play(.button) }
     }
 
     // MARK: Screens
@@ -240,7 +239,7 @@ struct ShellRoot: View {
             onFreeCoins: { Task { await freeCoins() } },
             onBuyHelper: { kind in
                 if progress.model.buyHelper(ShellProgress.Helper(kind)) {
-                    services.audio.play(.unlock)
+                    Sound.play(.unlock)
                     note = L("toast.bought")
                 } else {
                     note = L("shop.poor")
@@ -272,7 +271,7 @@ struct ShellRoot: View {
 
     private func putUpKitchenThing() {
         if let coins = progress.model.placeKitchenItem() {
-            services.audio.play(.unlock)
+            Sound.play(.unlock)
             note = L("toast.coins", ["n": coins])
         } else if progress.kitchenStarsMissing > 0 {
             note = L("kitchen.need", ["n": progress.kitchenStarsMissing])
@@ -284,7 +283,7 @@ struct ShellRoot: View {
         case .equipped, .locked, .unknown:
             break
         case .bought:
-            services.audio.play(.unlock)
+            Sound.play(.unlock)
         case .needsCoins(let missing):
             sheet = .skinTry(skin, missing: missing)
         case .needsPass:
@@ -346,7 +345,7 @@ struct ShellRoot: View {
     private func buy(closesPass: Bool = false, _ purchase: @escaping () async -> PurchaseOutcome) {
         Task {
             let outcome = await purchase()
-            if outcome == .success { services.audio.play(.unlock) }
+            if outcome == .success { Sound.play(.unlock) }
             if let message = outcome.message { note = message }
             if outcome == .success, closesPass, route == .pass { route = passReturn }
         }
@@ -368,13 +367,13 @@ struct ShellRoot: View {
             return
         }
         let coins = progress.model.grantFreeCoinsForAd()
-        services.audio.play(.coin)
+        Sound.play(.coin)
         note = L("toast.coins", ["n": coins])
     }
 
     private func takeGift(times: Int) {
         if let text = progress.takeGift(twice: times == 2) {
-            services.audio.play(.unlock)
+            Sound.play(.unlock)
             note = text
         }
         sheet = nil

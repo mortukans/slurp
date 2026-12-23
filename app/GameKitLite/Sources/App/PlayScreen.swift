@@ -187,8 +187,7 @@ struct PlayScreen<Board: View>: View {
         case .won(let stars, let score):
             await finishWin(stars: stars, score: score)
         case .failed:
-            services.audio.play(.fail)
-            services.haptics.mistake()
+            Sound.play(.fail)
             if canRevive {
                 services.analytics.log(.rewardedOffered(placement: revivePlacement.rawValue))
                 overlay = .failOffer
@@ -210,8 +209,7 @@ struct PlayScreen<Board: View>: View {
     }
 
     private func finishWin(stars: Int, score: Int) async {
-        services.audio.play(.win)
-        services.haptics.success()
+        Sound.play(.win)
         services.analytics.log(.levelWon(
             mode: session.mode.rawValue, level: session.level, stars: stars, seconds: session.secondsPlayed))
 

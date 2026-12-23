@@ -118,6 +118,15 @@ struct ShellPlayView: View {
         }
         .toast($note)
         .task { await begin() }
+        .onChange(of: overlay) { _, new in
+            switch new {
+            case .none, .waiting: break
+            // The board already sounded the win (drain); the win panel plays its stars and coins itself.
+            case .win: break
+            case .fail: Sound.play(.fail)
+            default: Sound.play(.popup)
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, overlay == .none, !isTutorial { overlay = .pause }
         }
@@ -236,7 +245,7 @@ struct ShellPlayView: View {
                 onWatchAd: { Task { await refillByAd(helper) } },
                 onBuy: {
                     if model.buyHelper(helper) {
-                        services.audio.play(.unlock)
+                        Sound.play(.unlock)
                         overlay = .none
                     } else {
                         note = L("shop.poor")
@@ -388,7 +397,7 @@ struct ShellPlayView: View {
         case .sticks:
             setChopsticks(!chopsticksOn)
         case .peek:
-            if stage.showPeek() { services.audio.play(.hint) }
+            _ = stage.showPeek()
         }
     }
 
@@ -414,7 +423,7 @@ struct ShellPlayView: View {
             return
         }
         model.grantHelperForAd(helper)
-        services.audio.play(.unlock)
+        Sound.play(.unlock)
         overlay = .none
     }
 
@@ -424,7 +433,7 @@ struct ShellPlayView: View {
         switch event {
         case .bowlEmptied:
             // ProgressModel.midnightBowlEmptied (5 coins) was called by the stage.
-            services.audio.play(.coin)
+            Sound.play(.coin)
         case .won(let stars):
             await won(stars: stars)
         case .lost(let left):
@@ -433,8 +442,6 @@ struct ShellPlayView: View {
     }
 
     private func won(stars: Int) async {
-        services.audio.play(.win)
-        services.haptics.success()
         setChopsticks(false)
         let seconds = max(0, Int(Date().timeIntervalSince(startedAt)))
         services.analytics.log(.levelWon(mode: mode.analyticsName, level: mode.journeyLevel ?? 0, stars: stars, seconds: seconds))
@@ -481,8 +488,6 @@ struct ShellPlayView: View {
     }
 
     private func lost(left: Int) async {
-        services.audio.play(.fail)
-        services.haptics.mistake()
         setChopsticks(false)
         if case .midnight = mode, !model.canRevive {
             await endMidnightRun()
@@ -502,7 +507,7 @@ struct ShellPlayView: View {
         guard model.revive(withCoins: withCoins) != nil else { return false }
         overlay = .none
         stage.revive()
-        services.audio.play(.unlock)
+        Sound.play(.unlock)
         return true
     }
 
@@ -572,7 +577,7 @@ struct ShellPlayView: View {
         }
         didDouble = true
         let paid = model.doubleLastWin()
-        services.audio.play(.coin)
+        Sound.play(.coin)
         if paid > 0 { note = L("toast.coins", ["n": paid]) }
     }
 
