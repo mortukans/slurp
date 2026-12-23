@@ -875,6 +875,7 @@ final class SlurpBoardScene: SKScene {
 
     func act(_ i: Int, end: Int = 0) {
         guard state.status == .play, !finished, !isPaused, !live.contains(i), state.alive[i] == 1 else { return }
+        endIntro()
         clearHint()
         lookAt = (mids[i], now + 1.1)
         let result: (state: SlurpState, events: [SlurpEvent])

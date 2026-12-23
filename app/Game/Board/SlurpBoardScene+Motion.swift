@@ -595,7 +595,7 @@ extension SlurpBoardScene {
             node.setScale(s)
             node.position = CGPoint(x: pivot.x * (1 - s), y: pivot.y * (1 - s))
             node.alpha = min(1, it * 3)
-        })
+        }, withKey: "intro")
         let each = timing.noodleIntroEach / 1000
         let n = max(1, engine.n)
         for (i, body) in noodleNodes {
@@ -606,13 +606,13 @@ extension SlurpBoardScene {
                 node.setScale(0.92)
                 let grow = SKAction.scale(to: 1, duration: each)
                 grow.timingMode = .easeOut
-                node.run(.sequence([.wait(forDuration: delay), .group([.fadeIn(withDuration: each * 0.6), grow])]))
+                node.run(.sequence([.wait(forDuration: delay), .group([.fadeIn(withDuration: each * 0.6), grow])]), withKey: "intro")
             }
             for face in faceNodes[i] ?? [] {
                 face.sprite.setScale(0.01)
                 let pop = SKAction.scale(to: 1, duration: each)
                 pop.timingFunction = { t in Float(Ease.outBack(CGFloat(t), 2.4)) }
-                face.sprite.run(.sequence([.wait(forDuration: delay), pop]))
+                face.sprite.run(.sequence([.wait(forDuration: delay), pop]), withKey: "intro")
             }
         }
         var pops: [SKNode] = Array(toppingNodes.values) + Array(lidNodes.values)
@@ -621,11 +621,28 @@ extension SlurpBoardScene {
             node.setScale(0.01)
             let pop = SKAction.scale(to: 1, duration: 0.31)
             pop.timingFunction = { t in Float(Ease.outBack(CGFloat(t), 2.0)) }
-            node.run(.sequence([.wait(forDuration: 0.3), pop]))
+            node.run(.sequence([.wait(forDuration: 0.3), pop]), withKey: "intro")
         }
         for node in badgeNodes.values {
             node.alpha = 0
-            node.run(.sequence([.wait(forDuration: 0.6), .fadeIn(withDuration: 0.2)]))
+            node.run(.sequence([.wait(forDuration: 0.6), .fadeIn(withDuration: 0.2)]), withKey: "intro")
+        }
+    }
+
+    /// GAME-DESIGN 10 "A tap ends it" (play.js act() sets introDone): everything still pouring in jumps to its place.
+    func endIntro() {
+        var nodes: [SKNode] = [shaker]
+        nodes += noodleNodes.values.map { $0 as SKNode }
+        nodes += shadowNodes.values.map { $0 as SKNode }
+        nodes += faceNodes.values.flatMap { $0.map { $0.sprite as SKNode } }
+        nodes += Array(toppingNodes.values) + Array(lidNodes.values)
+        nodes += knotNodes.values.map { $0 as SKNode }
+        nodes += badgeNodes.values.map { $0 as SKNode }
+        for node in nodes where node.action(forKey: "intro") != nil {
+            node.removeAction(forKey: "intro")
+            node.setScale(1)
+            node.alpha = 1
+            if node === shaker { shaker.position = .zero }
         }
     }
 
