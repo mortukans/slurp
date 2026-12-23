@@ -102,8 +102,11 @@ struct ProgressNumbers: Equatable {
     init() {}
 
     /// The design values, with the ones remote_config.json carries taken from there.
-    init(economy: EconomyRules) {
+    /// `ads.endlessContinuesPerRun` is the Midnight Menu continue count (B-028).
+    /// Coin pack amounts stay fixed in ProductKind.coinAmount: they are part of the App Store product.
+    init(economy: EconomyRules, ads: AdRules = AdRules()) {
         self.init()
+        midnightContinues = ads.endlessContinuesPerRun
         startCoins = economy.startCoins
         winCoins = economy.winCoins
         coinsPerStar = economy.coinsPerStar

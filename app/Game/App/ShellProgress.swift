@@ -21,7 +21,7 @@ final class ShellProgress: ObservableObject {
         self.services = services
         model = ProgressModel(
             save: services.save,
-            numbers: ProgressNumbers(economy: services.config.values.economy),
+            numbers: ProgressNumbers(economy: services.config.values.economy, ads: services.config.values.ads),
             analytics: services.analytics
         )
         let loaded = (try? LevelStore<SlurpLevel>())?.levels ?? []
@@ -41,6 +41,14 @@ final class ShellProgress: ObservableObject {
         // ProgressModel is @Observable (views track it directly); the Store is an ObservableObject.
         services.store.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &watchers)
+        // B-028: the hosted config arrives after launch (GameServices.start); its economy applies at once.
+        services.config.$values
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] values in
+                self?.model.setNumbers(ProgressNumbers(economy: values.economy, ads: values.ads))
+            }
             .store(in: &watchers)
         services.store.$entitlements
             .removeDuplicates()

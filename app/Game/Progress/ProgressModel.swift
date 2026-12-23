@@ -284,6 +284,11 @@ final class ProgressModel {
     var hasRemoveAds: Bool { book.hasRemoveAds }
     var hasNoForcedAds: Bool { book.hasNoForcedAds }
 
+    /// New values after the hosted remote config arrived (B-028). Prices and rewards change from the next action on.
+    func setNumbers(_ numbers: ProgressNumbers) {
+        book.numbers = numbers
+    }
+
     func setEntitlements(pass: Bool, removeAds: Bool) {
         guard pass != book.hasPass || removeAds != book.hasRemoveAds else { return }
         change { book, date in

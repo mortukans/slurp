@@ -241,4 +241,20 @@ final class ProgressEconomyTests: XCTestCase {
         XCTAssertEqual(numbers.gifts[1], .helper(.hint, 1), "a zero keeps the helper day")
         XCTAssertEqual(ProgressNumbers.design.startCoins, 150)
     }
+
+    /// B-028: the Midnight continue count comes from ads.endlessContinuesPerRun, and hosted values apply without a relaunch.
+    func testHostedValuesApplyDuringTheSession() {
+        var ads = AdRules()
+        XCTAssertEqual(ProgressNumbers(economy: EconomyRules(), ads: ads).midnightContinues, 1)
+        ads.endlessContinuesPerRun = 0
+        XCTAssertEqual(ProgressNumbers(economy: EconomyRules(), ads: ads).midnightContinues, 0)
+
+        let clock = ProgressTestClock("2026-12-22 12:00")
+        let model = ProgressTestKit.model(clock)
+        XCTAssertEqual(model.price(of: .hint), ProgressNumbers.design.price(of: .hint))
+        var rules = EconomyRules()
+        rules.hintCost = 75
+        model.setNumbers(ProgressNumbers(economy: rules))
+        XCTAssertEqual(model.price(of: .hint), 75)
+    }
 }
