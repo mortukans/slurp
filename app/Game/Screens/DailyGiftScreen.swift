@@ -43,6 +43,8 @@ struct DailyGiftScreen: View {
     /// False when today's gift was already taken: shows "Come back tomorrow".
     let canTake: Bool
     var gifts: [DailyGiftReward] = DailyGiftReward.standard
+    /// False hides "Take it twice" (rewarded ads switched off in remote config, AdDirector.offersRewarded).
+    var canWatchAd: Bool = true
     let onTakeTwice: () -> Void
     let onTake: () -> Void
     let onClose: () -> Void
@@ -53,7 +55,9 @@ struct DailyGiftScreen: View {
                 grid(compact: compact)
                     .padding(.vertical, compact ? 2 : 8)
                 if canTake {
-                    GlossyButton(L("gift.double"), color: .teal, icon: "video.fill", action: onTakeTwice)
+                    if canWatchAd {
+                        GlossyButton(L("gift.double"), color: .teal, icon: "video.fill", action: onTakeTwice)
+                    }
                     GlossyButton(L("gift.take"), color: .green, action: onTake)
                 } else {
                     GlossyButton(L("gift.done"), color: .grey, action: onClose)

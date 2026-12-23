@@ -261,6 +261,7 @@ struct FailScreen: View {
     private let canRevive: Bool
     private let reviveCoins: Int
     private let isMidnight: Bool
+    private let canWatchAd: Bool
     private let onReviveAd: () -> Void
     private let onReviveCoins: () -> Void
     private let onMap: () -> Void
@@ -270,11 +271,13 @@ struct FailScreen: View {
     ///   - canRevive: false after the one revive of this level: Udo is hurt, only Map and Try again remain.
     ///   - reviveCoins: price of a revive (SlurpRules.reviveCoins, 90).
     ///   - isMidnight: a run cannot be tried again: one button "Kitchen closed" ends it (app.js lost()).
+    ///   - canWatchAd: false hides "Get 2 hearts" (rewarded ads switched off in remote config, AdDirector.offersRewarded).
     init(
         noodlesLeft: Int,
         canRevive: Bool = true,
         reviveCoins: Int = 90,
         isMidnight: Bool = false,
+        canWatchAd: Bool = true,
         onReviveAd: @escaping () -> Void,
         onReviveCoins: @escaping () -> Void,
         onMap: @escaping () -> Void,
@@ -284,6 +287,7 @@ struct FailScreen: View {
         self.canRevive = canRevive
         self.reviveCoins = reviveCoins
         self.isMidnight = isMidnight
+        self.canWatchAd = canWatchAd
         self.onReviveAd = onReviveAd
         self.onReviveCoins = onReviveCoins
         self.onMap = onMap
@@ -305,7 +309,9 @@ struct FailScreen: View {
                         .padding(.bottom, compact ? 10 : 16)
                     VStack(spacing: compact ? 10 : 14) {
                         if canRevive {
-                            GlossyButton(L("fail.revive"), subtitle: L("fail.revive.free"), color: .teal, icon: SlurpIcon.video, minHeight: 62, action: onReviveAd)
+                            if canWatchAd {
+                                GlossyButton(L("fail.revive"), subtitle: L("fail.revive.free"), color: .teal, icon: SlurpIcon.video, minHeight: 62, action: onReviveAd)
+                            }
                             GlossyButton(L("fail.revive.coins", ["n": reviveCoins]), color: .amber, icon: "coin", action: onReviveCoins)
                         }
                         if isMidnight {

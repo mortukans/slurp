@@ -466,6 +466,7 @@ struct ShellRoot: View {
             DailyGiftScreen(
                 dayIndex: progress.model.giftDayIndex,
                 canTake: progress.model.isGiftReady,
+                canWatchAd: director.offersRewarded,
                 onTakeTwice: { Task { await takeGiftTwice() } },
                 onTake: { takeGift(times: 1) },
                 onClose: { self.sheet = nil }

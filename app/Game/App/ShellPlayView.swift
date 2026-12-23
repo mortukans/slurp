@@ -334,6 +334,7 @@ struct ShellPlayView: View {
                 canRevive: model.canRevive,
                 reviveCoins: model.numbers.reviveCoins,
                 isMidnight: mode == .midnight,
+                canWatchAd: director.offersRewarded,
                 onReviveAd: { Task { await reviveByAd() } },
                 onReviveCoins: reviveByCoins,
                 onMap: { Task { await giveUp(retry: false) } },
