@@ -140,6 +140,38 @@ enum NoodlePainter {
         }
     }
 
+    /// Pepper noodles glow: two warm halos under the body (drawBody() in play.js).
+    static func hotGlow(_ c: CGContext, _ pose: NoodlePose) {
+        c.setFillColor(red: 1, green: 150 / 255, blue: 30 / 255, alpha: 0.32)
+        c.addPath(pose.outline(grow: 0.12))
+        c.fillPath()
+        c.setFillColor(red: 1, green: 220 / 255, blue: 90 / 255, alpha: 0.32)
+        c.addPath(pose.outline(grow: 0.05))
+        c.fillPath()
+    }
+
+    /// Frozen noodles: a pale ice shell over the body, a bright and a blue edge, small cracks (iceShell() in play.js).
+    static func iceShell(_ c: CGContext, _ pose: NoodlePose) {
+        let n = pose.count
+        c.setFillColor(red: 170 / 255, green: 228 / 255, blue: 1, alpha: 0.36)
+        c.addPath(pose.outline(scale: 1.12, grow: 0.02))
+        c.fillPath()
+        stroke(c, pose.line(side: -1.10, from: 0, to: n), "#FFFFFF", 0.95, 0.05)
+        stroke(c, pose.line(side: 1.10, from: 0, to: n), "#78C8F0", 0.9, 0.05)
+        let cracks = CGMutablePath()
+        var k = 6
+        while k < n - 4 {
+            let s: CGFloat = k % 2 == 1 ? 1 : -1
+            let a = pose.halfWidths[k]
+            let nx = pose.normals[k].dx, ny = pose.normals[k].dy
+            cracks.move(to: CGPoint(x: pose.points[k].x + nx * a * s, y: pose.points[k].y + ny * a * s))
+            cracks.addLine(to: CGPoint(x: pose.points[k + 2].x + nx * a * s * 0.35, y: pose.points[k + 2].y + ny * a * s * 0.35))
+            cracks.addLine(to: CGPoint(x: pose.points[k - 1].x - nx * a * s * 0.1, y: pose.points[k - 1].y - ny * a * s * 0.1))
+            k += 11
+        }
+        stroke(c, cracks, "#FFFFFF", 0.85, 0.045)
+    }
+
     private static func stroke(_ c: CGContext, _ path: CGPath, _ hex: String, _ alpha: CGFloat, _ width: CGFloat) {
         c.setStrokeColor(RGB.color(hex, alpha))
         c.setLineWidth(width)

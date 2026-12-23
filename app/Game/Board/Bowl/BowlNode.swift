@@ -68,6 +68,22 @@ final class BowlNode: SKNode {
         if shine { startShine() }
     }
 
+    /// Reduce Motion: the empty face fades in over the full one, no shine.
+    func fadeToEmpty(duration: TimeInterval = 0.3, completion: (() -> Void)? = nil) {
+        showFull()
+        let top = BowlNode.sprite(emptyTexture, geometry)
+        top.alpha = 0
+        top.zPosition = 1
+        addChild(top)
+        top.run(.sequence([.fadeIn(withDuration: duration), .run { [weak self] in
+            guard let self = self else { return }
+            self.face.texture = self.emptyTexture
+            self.isEmpty = true
+            top.removeFromParent()
+            completion?()
+        }]), withKey: BowlNode.drainKey)
+    }
+
     /// The broth runs out from the middle and the painting appears: a wobbly circle grows from the board centre to
     /// hypot(w, h) * 0.66 cells with ease in-out, with a dark and a cream edge, clipped to the inside of the bowl.
     /// Then a soft white shine sweeps over the painting every 1.5 s.
