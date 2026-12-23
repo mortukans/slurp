@@ -26,6 +26,7 @@ import os
 // Calls:    showHint() -> Bool, showPeek() -> Bool, setChopsticks(_:), revive(), ignoreTouchesBriefly().
 // Tutorial: coachPointInView() -> CGPoint?  the face of the noodle to tap now (a free one, as a hint would pick),
 //           in the SKView's points with y down; nil before the scene is on screen or when nothing is free.
+// VoiceOver: noodleFacts(), obstacle(_:), tapForVoiceOver(_:)   (SlurpBoardScene+Access.swift, C01-23).
 // Helpers never cost anything inside the scene: count them down in onHelperUsed.
 
 /// Timing from tokens.json "timing", in milliseconds. Defaults are the prototype's numbers.
