@@ -36,6 +36,8 @@ struct ShellPlayView: View {
         case fail(left: Int)
         case refill(ShellProgress.Helper)
         case midnightOver(ProgressMidnightResult)
+        /// C01-37: the one-time reminder offer after a Daily Bowl win panel; then leaves like Next would.
+        case reminder(WinInfo)
         /// Between the end of a board and its panel (the ad may be playing).
         case waiting
     }
@@ -178,6 +180,7 @@ struct ShellPlayView: View {
         case .refill: return "refill"
         case .midnightOver: return "midnightover"
         case .waiting: return "waiting"
+        case .reminder: return "reminder"
         }
     }
 
@@ -298,7 +301,31 @@ struct ShellPlayView: View {
                 message: info.message,
                 canDouble: info.canDouble && !didDouble && director.offersRewarded,
                 onDouble: { Task { await doubleCoins() } },
-                onNext: { leaveResult { info.next.exit } }
+                onNext: {
+                    if case .daily = mode, !isBusy, services.notifications.shouldOfferReminder() {
+                        overlay = .reminder(info)
+                    } else {
+                        leaveResult { info.next.exit }
+                    }
+                }
+            )
+        case .reminder(let info):
+            ReminderOfferScreen(
+                onYes: {
+                    guard !isBusy else { return }
+                    isBusy = true
+                    let notifications = services.notifications
+                    Task {
+                        _ = await notifications.turnOn()
+                        progress.objectWillChange.send()
+                        isBusy = false
+                        leaveResult { info.next.exit }
+                    }
+                },
+                onNo: {
+                    services.notifications.declineReminder()
+                    leaveResult { info.next.exit }
+                }
             )
         case .fail(let left):
             FailScreen(
