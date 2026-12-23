@@ -1,5 +1,6 @@
 import SpriteKit
 import UIKit
+import os
 
 // MARK: - Board API for the shell (read this first)
 //
@@ -389,6 +390,14 @@ final class SlurpBoardScene: SKScene {
 
     func rebuild() {
         guard size.width > 20, size.height > 20 else { return }
+        #if DEBUG
+        // C01-24: how long building the board takes on the main thread (bowl and noodles painted twice).
+        let perfStart = CACurrentMediaTime()
+        defer {
+            let ms = (CACurrentMediaTime() - perfStart) * 1000
+            Logger(subsystem: "lv.slurp.app", category: "perf").notice("[PERF] rebuild level=\(self.engine.level.id, privacy: .public) size=\(Int(self.size.width), privacy: .public)x\(Int(self.size.height), privacy: .public) ms=\(String(format: "%.1f", ms), privacy: .public)")
+        }
+        #endif
         let bowlBoard = BowlBoard(level: engine.level)
         let rim: CGFloat = size.height < 480 ? 11.5 : 13.5
         let fit = BowlPainter.fit(board: bowlBoard, in: CGRect(origin: .zero, size: size), rimWidth: rim)

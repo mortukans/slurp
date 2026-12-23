@@ -242,6 +242,29 @@ unit)
   exit $R
   ;;
 
+perf)
+  # C01-24: time to build the board (DEBUG log "[PERF] rebuild"), cold launches straight onto levels 26, 140, 300.
+  xcrun simctl bootstatus "$SIMULATOR_ID" -b
+  xcrun simctl install "$SIMULATOR_ID" "$APP"
+  xcrun simctl spawn "$SIMULATOR_ID" log stream --level debug --style compact --predicate 'subsystem == "lv.slurp.app" AND category == "perf"' > "$OUT/logs/perf-stream.txt" 2>&1 &
+  LP=$!
+  sleep 3
+  for lv in 26 140 300 26 140 300 26 140 300; do
+    xcrun simctl terminate "$SIMULATOR_ID" $BUNDLE >/dev/null 2>&1 || true
+    sleep 2
+    echo "launch level $lv at $(date -u +%H:%M:%S.%N)" >> "$OUT/logs/perf-launches.txt"
+    xcrun simctl launch "$SIMULATOR_ID" $BUNDLE -preview -screen board -level $lv >/dev/null
+    sleep 9
+    xcrun simctl io "$SIMULATOR_ID" screenshot "$OUT/screens/390/perf-level-$lv.png" >/dev/null 2>&1
+  done
+  xcrun simctl terminate "$SIMULATOR_ID" $BUNDLE >/dev/null 2>&1 || true
+  sleep 2; kill $LP 2>/dev/null || true
+  { echo "# Board build time on the main thread (SlurpBoardScene.rebuild, DEBUG log). iOS SIMULATOR on a shared Mac mini: not phone numbers."
+    grep -h "\[PERF\]" "$OUT/logs/perf-stream.txt" || echo "(no lines)"; } > "$OUT/logs/performance-rebuild.txt"
+  cat "$OUT/logs/performance-rebuild.txt"
+  stamp "perf done"
+  ;;
+
 smoke)
   shot "$U390" 390 03_map -preview -screen map
   xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/smoke.mp4" > /dev/null 2>&1 &
