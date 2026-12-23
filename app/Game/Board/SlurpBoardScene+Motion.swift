@@ -391,8 +391,13 @@ extension SlurpBoardScene {
             guard let self = self else { return }
             self.live.remove(i)
             if self.state.alive[i] == 1 {
-                for node in rest { node.isHidden = false }
-                self.refreshFace(i)
+                if self.dough(i) != d {
+                    // B-020: it thawed or burned while bumping (burn() and thaw() skip a moving noodle): paint it again.
+                    self.addNoodle(i)
+                } else {
+                    for node in rest { node.isHidden = false }
+                    self.refreshFace(i)
+                }
             }
             self.refreshKnots()
             self.refreshBadges()
