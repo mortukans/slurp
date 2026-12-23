@@ -827,6 +827,8 @@ final class SlurpBoardScene: SKScene {
         if activeTouches.isEmpty { drag = nil }
         guard let current = press else { return }
         setPress(nil)
+        // B-014: a finger held while Pause opened must not tap under the pause panel (play.js up() checks !S.paused).
+        guard !isPaused else { return }
         act(current.noodle, end: current.end)
     }
 
@@ -864,7 +866,7 @@ final class SlurpBoardScene: SKScene {
     // MARK: From rules to motion
 
     func act(_ i: Int, end: Int = 0) {
-        guard state.status == .play, !finished, !live.contains(i), state.alive[i] == 1 else { return }
+        guard state.status == .play, !finished, !isPaused, !live.contains(i), state.alive[i] == 1 else { return }
         clearHint()
         lookAt = (mids[i], now + 1.1)
         let result: (state: SlurpState, events: [SlurpEvent])
