@@ -247,6 +247,8 @@ final class SlurpBoardScene: SKScene {
     var lookAt: (point: CGPoint, until: TimeInterval)?
     /// Noodles on the move (slurp or bump); they cannot be tapped.
     var live = Set<Int>()
+    /// Noodles whose bump has not landed yet: the heart is lost when the lunge hits (impact).
+    var bumpsInFlight = Set<Int>()
     var flights = 0
     var ending = false
     var finished = false
@@ -421,7 +423,9 @@ final class SlurpBoardScene: SKScene {
         origin = CGPoint(x: fit.origin.x, y: size.height - fit.origin.y)
         rimCells = rim / cell
 
-        // A rebuild drops everything in flight.
+        // A rebuild drops everything in flight. A bump thrown away mid-lunge still reports its lost heart (B-015).
+        let droppedBump = !bumpsInFlight.isEmpty
+        bumpsInFlight.removeAll()
         for layer in [shadowLayer, glowLayer, noodleLayer, knotLayer, guideLayer, faceLayer, toppingLayer, lungeLayer,
                       lidLayer, badgeLayer, flightLayer, steamLayer, fxLayer, textLayer] {
             layer.removeAllChildren()
@@ -477,6 +481,10 @@ final class SlurpBoardScene: SKScene {
         refreshKnots()
         refreshBadges()
         if state.status != .won { startSteam() }
+        if droppedBump {
+            onHearts?(state.hearts)
+            onMistake?(state.mistakes, state.hearts)
+        }
         if ending && flights == 0 { finish() }
         // A finished board that comes back (killed app, or a rebuild that dropped the last bump) must still end.
         if state.status == .won && !finished { finish() }

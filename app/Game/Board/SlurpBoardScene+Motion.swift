@@ -321,6 +321,7 @@ extension SlurpBoardScene {
             return
         }
         live.insert(i)
+        bumpsInFlight.insert(i)
         points.append(CGPoint(x: head.x + CGFloat(dir.dx) * (CGFloat(blocker.steps) + 1),
                               y: head.y + CGFloat(dir.dy) * (CGFloat(blocker.steps) + 1)))
         let track = NoodleTrack(corners: points)
@@ -361,6 +362,7 @@ extension SlurpBoardScene {
             }
             if !didHit && t >= out {
                 didHit = true
+                self.bumpsInFlight.remove(i)
                 self.impact(i, blocker: blocker, dir: dir, at: hit)
             }
             var options = NoodlePose.Options()
