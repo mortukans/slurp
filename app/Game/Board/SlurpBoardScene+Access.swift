@@ -66,7 +66,7 @@ extension SlurpBoardScene {
         if engine.isFrozen(state, i) { return .frozen(left: (engine.level.noodles[i].ice ?? 0) - state.out) }
         let ends = engine.rays[i].indices
         let blockers = ends.map { engine.blocker(state, i, end: $0) }
-        guard blockers.contains(where: { $0 == nil }) else { return blockers[0].map { .thing($0) } ?? .clear }
+        guard blockers.contains(where: { $0 == nil }) else { return blockers[0].map { Obstacle.thing($0) } ?? .clear }
         let j = engine.activePartner(state, i)
         if j >= 0, let stuck = engine.blocker(state, j, end: 0) { return .partner(j, stuck) }
         return .clear
