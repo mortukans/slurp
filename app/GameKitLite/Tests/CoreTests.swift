@@ -33,6 +33,27 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(second.data.stars[1], 3)
     }
 
+    /// B-016: the ad history is kept in the save, so a relaunch does not allow a second interstitial at once.
+    func testAdHistorySurvivesARestart() {
+        let folder = makeFolder()
+        let now: TimeInterval = 2_000_000
+        var seen = AdHistory()
+        seen.recordInterstitial(at: now - 10)
+        seen.recordPlay()
+        let first = SaveStore(folder: folder)
+        first.setValue(seen, key: AdHistory.saveKey)
+        XCTAssertTrue(first.flush())
+
+        let second = SaveStore(folder: folder)
+        let loaded = second.value(AdHistory.self, key: AdHistory.saveKey)
+        XCTAssertEqual(loaded, seen)
+        let context = AdContext(progressLevel: 21, now: now)
+        let decision = AdPacer.interstitial(trigger: .levelWon, context: context, history: loaded ?? AdHistory(), rules: AdRules())
+        XCTAssertFalse(decision.shouldShow, "10 s after the last interstitial, also after a relaunch")
+        XCTAssertTrue(AdPacer.interstitial(trigger: .levelWon, context: context, history: AdHistory(), rules: AdRules()).shouldShow,
+                      "without the saved history the same moment would show an ad")
+    }
+
     func testMergeKeepsTheBestOfTwoDevices() {
         var phone = SaveData()
         phone.updatedAt = Date(timeIntervalSince1970: 200)

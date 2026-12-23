@@ -56,6 +56,9 @@ struct AdContext: Equatable {
 
 /// When full-screen ads were last seen. Record an ad when it is dismissed.
 struct AdHistory: Codable, Equatable {
+    /// AdDirector keeps the history in the save under this key, so the gaps hold across a relaunch (B-016).
+    static let saveKey = "ad_history"
+
     var lastInterstitialAt: TimeInterval?
     var lastAppOpenAt: TimeInterval?
     var lastRewardedAt: TimeInterval?

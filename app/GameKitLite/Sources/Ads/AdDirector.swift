@@ -42,7 +42,12 @@ final class AdDirector: ObservableObject {
     private let save: SaveStore
     private let analytics: AnalyticsLogging
 
-    private var history = AdHistory()
+    /// Read from the save at launch and written back after every full-screen ad: a relaunch must not reset the gaps.
+    private var history: AdHistory {
+        didSet {
+            if history != oldValue { save.setValue(history, key: AdHistory.saveKey) }
+        }
+    }
     private var backgroundedAt: Date?
 
     init(ads: AdsManaging, store: Store, config: RemoteConfig, save: SaveStore, analytics: AnalyticsLogging) {
@@ -51,6 +56,7 @@ final class AdDirector: ObservableObject {
         self.config = config
         self.save = save
         self.analytics = analytics
+        history = save.value(AdHistory.self, key: AdHistory.saveKey) ?? AdHistory()
         ads.onReadinessChange = { [weak self] in self?.updateReadiness() }
     }
 
