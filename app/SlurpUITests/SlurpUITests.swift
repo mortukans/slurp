@@ -199,7 +199,8 @@ class SlurpDriver: XCTestCase {
     /// Taps the free noodle the readout names until a panel opens (win, fail, rule, ...) or time runs out.
     /// Returns the panel ("win", "fail", "rule", "midnightover", ...) or "timeout".
     @discardableResult
-    func play(until seconds: Double = 120, gap: Double = 0.35, live: Bool = false, stopAfterTaps: Int? = nil) -> String {
+    func play(until seconds: Double = 120, gap: Double = 0.35, live: Bool = false, stopAfterTaps: Int? = nil,
+              untilLeft: Int? = nil) -> String {
         let end = Date().addingTimeInterval(seconds)
         var taps = 0
         var missing = 0
@@ -217,6 +218,7 @@ class SlurpDriver: XCTestCase {
                 continue
             }
             if d.ov != "none" { return d.ov }
+            if let limit = untilLeft, d.st == "play", d.left <= limit { return "left" }
             if d.st == "play", let p = d.next {
                 tap(p)
                 taps += 1
@@ -337,7 +339,9 @@ final class RecordTests: SlurpDriver {
         pause(2)
         tapButton("Play")
         for level in 4...20 {
+            if level == 4 { step("CLIP-B-009-START level 4 begins (consent timing)") }
             playLevel("level \(level)", live: true, double: level == 5)
+            if level == 5 { step("CLIP-B-009-END after level 5") }
             if level == 8 {
                 pause(3)
                 mark("end-02")
@@ -718,5 +722,217 @@ final class AdsLogPreviewTests: SlurpDriver {
             step("preview replay level 2: NOT FOUND on the map")
         }
         mark("end-adslog-preview")
+    }
+}
+
+/// One short recording per bug of docs BUGS.md (R01). Each prints "CLIP-START" a few seconds before the bug moment;
+/// the workflow cuts video/B-xxx.mp4 from 3 s before that line. Nothing here fixes anything.
+final class BugTests: SlurpDriver {
+    func waitPlay(_ seconds: Double = 15) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if let d = readDbg() {
+                if d.ov == "rule" { tapButton("Got it"); continue }
+                if d.st == "play", d.ov == "none", d.next != nil { return }
+            } else {
+                handleInterruptions(adsToo: false)
+            }
+            pause(0.5)
+        }
+    }
+
+    /// Live app on a fresh journey board: leaves a board that came back after a relaunch, then Play on the map.
+    func freshLiveBoard() {
+        launch([], live: true)
+        passSplash()
+        pause(2)
+        if readDbg() != nil {
+            step("a board came back after launch: leave it from pause")
+            tapButton("Pause")
+            tapButton("Go to map")
+            pause(2)
+        }
+        tapButton("Play")
+        pause(2)
+        waitPlay()
+    }
+
+    /// Slurps until the bowl is empty (the last tap), returns at once.
+    func finishBoard() {
+        let end = Date().addingTimeInterval(60)
+        while Date() < end {
+            guard let d = readDbg() else { pause(0.3); continue }
+            if d.st != "play" || d.ov != "none" { return }
+            if let p = d.next { tap(p); pause(0.25) } else { pause(0.2) }
+        }
+    }
+
+    func relaunchAfterKill(_ shot: String) {
+        step("KILL the app (terminate)")
+        app.terminate()
+        pause(1.5)
+        step("reopen")
+        app.launch()
+        passSplash()
+        pause(6)
+        screenshot(shot)
+        if let d = readDbg() { step("after reopen: readout \(d.raw)") } else { step("after reopen: no board on screen") }
+        pause(3)
+    }
+
+    func testB001KillDuringWinDrain() {
+        freshLiveBoard()
+        _ = play(until: 120, live: true, untilLeft: 2)
+        step("CLIP-START B-001 (win drain kill)")
+        pause(2)
+        finishBoard()
+        step("last noodle slurped")
+        pause(0.6)
+        relaunchAfterKill("B-001")
+    }
+
+    func testB001KillOnFailPanel() {
+        freshLiveBoard()
+        _ = bonk(2)
+        step("CLIP-START B-001 (fail panel kill)")
+        pause(2)
+        let result = bonk(1)
+        step("after third bonk: \(result)")
+        _ = waitFor("fail", max: 6)
+        pause(2)
+        relaunchAfterKill("B-001-fail")
+    }
+
+    func testB002PauseDuringWinDrain() {
+        launch(["-screen", "board", "-level", "87"])
+        pause(2)
+        _ = play(until: 120, untilLeft: 2)
+        let pauseButton = button("Pause")
+        let pausePoint = pauseButton.exists ? CGPoint(x: pauseButton.frame.midX, y: pauseButton.frame.midY) : CGPoint(x: 40, y: 80)
+        step("CLIP-START B-002 (pause during win drain)")
+        pause(2)
+        finishBoard()
+        pause(0.2)
+        step("tap Pause during the drain")
+        tap(pausePoint)
+        pause(1.5)
+        screenshot("B-002")
+        tapButton("Go to map")
+        pause(4)
+        screenshot("B-002-map")
+        pause(2)
+    }
+
+    func testB003ReviveThenKill() {
+        freshLiveBoard()
+        _ = bonk(3)
+        _ = waitFor("fail", max: 6)
+        pause(2)
+        step("CLIP-START B-003 (revive, then kill)")
+        pause(2)
+        if !tapButton("Use 90 coins", wait: 3) {
+            if tapButton("Watch an ad", wait: 3) { waitThroughAd(max: 90) }
+        }
+        pause(2)
+        step("revived, hearts \(readDbg()?.hearts ?? -1)")
+        relaunchAfterKill("B-003")
+    }
+
+    func testB004MidnightKill() {
+        launch([], live: true)
+        passSplash()
+        pause(2)
+        if readDbg() != nil { tapButton("Pause"); tapButton("Go to map"); pause(2) }
+        tapButton("Midnight Menu")
+        pause(2)
+        tapButton("Start")
+        let end = Date().addingTimeInterval(90)
+        while Date() < end {
+            if let d = readDbg(), d.mode.hasPrefix("midnight:"), d.mode != "midnight:1" { break }
+            _ = play(until: 3)
+        }
+        step("CLIP-START B-004 (Midnight run, kill) \(readDbg()?.mode ?? "?")")
+        pause(1)
+        _ = play(until: 4)
+        pause(1)
+        step("KILL the app (terminate)")
+        app.terminate()
+        pause(1.5)
+        app.launch()
+        passSplash()
+        pause(4)
+        screenshot("B-004")
+        tapButton("Midnight Menu")
+        pause(3)
+        screenshot("B-004-menu")
+        pause(2)
+    }
+
+    func testB005UdoPose() {
+        launch(["-screen", "board", "-level", "26"])
+        pause(3)
+        step("CLIP-START B-005 (Udo after a slurp and a bump)")
+        pause(2)
+        if let d = readDbg(), let p = d.next { tap(p) }
+        pause(4)
+        screenshot("B-005")
+        pause(2)
+        if let d = readDbg(), let p = d.blocked { step("bump"); tap(p) }
+        pause(4)
+        screenshot("B-005-hurt")
+        pause(2)
+    }
+
+    func testB007ScreenShakeOff() {
+        launch(["-screen", "settings"])
+        pause(2)
+        step("CLIP-START B-007 (Screen shake off)")
+        pause(1)
+        tapButton("Screen shake")
+        pause(1.5)
+        screenshot("B-007-settings")
+        tapButton("Journey")
+        pause(2)
+        tapButton("Play")
+        waitPlay()
+        pause(1)
+        _ = play(until: 8, gap: 1.0, stopAfterTaps: 4)
+        if let d = readDbg(), let p = d.blocked { step("bump with shake off"); tap(p) }
+        pause(3)
+    }
+
+    /// Run on a NEW install (the workflow uninstalls first): Skip the tutorial, then Gift > Take it twice.
+    func testB008FirstRewardedTap() {
+        launch([], live: true)
+        passSplash()
+        pause(2)
+        tapButton("Skip", note: "tutorial")
+        pause(3)
+        step("CLIP-START B-008 (first rewarded tap)")
+        pause(2)
+        tapButton("Gift")
+        pause(2)
+        tapButton("Take it twice")
+        let end = Date().addingTimeInterval(40)
+        while Date() < end {
+            if !handleInterruptions(adsToo: true) { pause(1) }
+        }
+        screenshot("B-008")
+        pause(3)
+    }
+
+    func testB010MidnightTryAgain() {
+        launch(["-screen", "midnightplay"])
+        pause(3)
+        _ = bonk(2)
+        step("CLIP-START B-010 (Midnight fail panel, Try again)")
+        pause(2)
+        _ = bonk(1)
+        _ = waitFor("fail", max: 6)
+        pause(2.5)
+        tapButton("Try again")
+        pause(6)
+        screenshot("B-010")
+        pause(2)
     }
 }
