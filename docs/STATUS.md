@@ -1,3 +1,12 @@
+# Slurp! status (updated 2026-12-23)
+
+- TestFlight build 1 (pre-wave-2 placeholder app) is on TestFlight, internal group.
+- Wave 2 all merged into main 9ddf6fe: money (d5c75af), board (7e9fca7), progress, feel, shell. CI green 106 tests, 25 screenshots (run 51224609241).
+- TestFlight build 2 = first playable: run 51229603659 from main 9ddf6fe.
+- Running: agent/polish fixing shop/pass price loading, fail Map label, tutorial coach card + hand, banner slot, rule demo board, hardcoded strings, Udo mouth position; then QA per 10-QA-AGENT.md.
+- Open owner questions: button text contrast (designer), Midnight continue for 90 coins (prototype allows, money doc only mentions ad), EU trader address, Paid Apps Agreement, first IAPs must ship with an app version.
+
+---
 # Slurp! build status (saved 2026-12-22 for a restart)
 
 Goal: build the designer package (handoff/) into a native iOS app and send it to TestFlight.
