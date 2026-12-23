@@ -345,6 +345,8 @@ struct PlayChrome<Banner: View>: View {
             banner
                 .frame(maxWidth: .infinity)
                 .frame(height: layout.banner)
+                // 04_play: the strip and the home bar under it are night; the board's picture stops at the helpers.
+                .background { SlurpPalette.night.ignoresSafeArea(edges: .bottom) }
         }
     }
 
@@ -410,7 +412,7 @@ struct AdBannerPlaceholder: View {
             }
             .foregroundStyle(Color(hex: 0x55485E))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(hex: 0xE9E4EA))
+            .background(Color(hex: 0xE9E4EA), ignoresSafeAreaEdges: [])
             .overlay(alignment: .top) { Rectangle().fill(Color(hex: 0xB9AEBF)).frame(height: 1) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(L("ad.banner"))

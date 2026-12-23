@@ -206,6 +206,16 @@ final class Store: ObservableObject {
     /// decides the loading and failure flags, but any request that brings prices fills them in.
     private var loadGeneration = 0
 
+    #if DEBUG
+    /// `-preview -screen shopoffline`: every load comes back empty, so CI can take a picture of the failure line.
+    private var simulatesOffline = false
+
+    func simulateOfflineForScreenshots() {
+        simulatesOffline = true
+        products = [:]
+    }
+    #endif
+
     func loadProducts() async {
         loadGeneration += 1
         let generation = loadGeneration
@@ -230,6 +240,9 @@ final class Store: ObservableObject {
         } catch {
             result = [:]
         }
+        #if DEBUG
+        if simulatesOffline { result = [:] }
+        #endif
         if !result.isEmpty {
             products = result
             didFailToLoad = false

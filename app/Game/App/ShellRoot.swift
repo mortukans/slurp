@@ -49,6 +49,9 @@ struct ShellRoot: View {
         _sheet = State(initialValue: launch.sheet)
         _bowlsTab = State(initialValue: launch.bowlsTab)
         if launch.route == .pass { _passReturn = State(initialValue: .tab(.shop)) }
+        #if DEBUG
+        if isPreview, launch.pricesOffline { services.store.simulateOfflineForScreenshots() }
+        #endif
         self.isPreview = isPreview
     }
 
