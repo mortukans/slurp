@@ -240,9 +240,15 @@ struct PlayChrome<Banner: View>: View {
 
     private func hudRow(_ layout: PlayLayout) -> some View {
         HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: layout.isSmall ? 4 : 8) {
+            // C01-44: on small phones (SE, 92 pt band) the pause button is 40 pt in a 44 pt tap area and the row starts
+            // at the top, so "Level 140 / Hard bowl" stays above the bowl.
+            VStack(alignment: .leading, spacing: layout.isSmall ? 2 : 8) {
                 if hud.isTutorial {
                     GlossyButton(L("onb.skip"), color: .plum, size: .small, wide: false, action: onSkip)
+                } else if layout.isSmall {
+                    GlossyIconButton(icon: SlurpIcon.pause, color: .plum, size: 40, accessibilityLabel: L("a11y.pause"), action: onPause)
+                        .frame(width: 44, height: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 } else {
                     GlossyIconButton(icon: SlurpIcon.pause, color: .plum, size: 46, accessibilityLabel: L("a11y.pause"), action: onPause)
                 }
@@ -261,7 +267,7 @@ struct PlayChrome<Banner: View>: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.top, 5)
+        .padding(.top, layout.isSmall ? 0 : 5)
     }
 
     private var levelChip: some View {
