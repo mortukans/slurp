@@ -1,0 +1,722 @@
+import XCTest
+
+// R01 review capture. Drives the Debug app with coordinate taps, read from the DEBUG-only readout "dbg.state"
+// (app/Game/App/DebugReadout.swift, launch argument -uitest). Run by .github/workflows/review-capture.yml, which
+// records the simulator screen around each test. Every step prints "[STEP <unix time>] text" for video/INDEX.md.
+// "live" tests use the real save and AdMob test ads (no -preview); the others use -preview (mock ads, throw-away save).
+
+struct Dbg {
+    var raw = ""
+    var mode = ""
+    var st = ""
+    var ov = ""
+    var ad = false
+    var hearts = 0
+    var left = 0
+    var next: CGPoint?
+    var blocked: CGPoint?
+    var fps = 0
+    var mem = 0.0
+
+    init?(_ label: String) {
+        guard label.contains("st=") else { return nil }
+        raw = label
+        for part in label.split(separator: ";") {
+            let kv = part.split(separator: "=", maxSplits: 1).map(String.init)
+            guard kv.count == 2 else { continue }
+            switch kv[0] {
+            case "mode": mode = kv[1]
+            case "st": st = kv[1]
+            case "ov": ov = kv[1]
+            case "ad": ad = kv[1] == "1"
+            case "h": hearts = Int(kv[1]) ?? 0
+            case "left": left = Int(kv[1]) ?? 0
+            case "nx": next = Dbg.point(kv[1])
+            case "bk": blocked = Dbg.point(kv[1])
+            case "fps": fps = Int(kv[1]) ?? 0
+            case "mem": mem = Double(kv[1]) ?? 0
+            default: break
+            }
+        }
+    }
+
+    static func point(_ text: String) -> CGPoint? {
+        let xy = text.split(separator: ",").compactMap { Double($0) }
+        return xy.count == 2 ? CGPoint(x: xy[0], y: xy[1]) : nil
+    }
+}
+
+class SlurpDriver: XCTestCase {
+    var app = XCUIApplication()
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = true
+    }
+
+    // MARK: Logging
+
+    func step(_ text: String) {
+        print(String(format: "[STEP %.3f] ", Date().timeIntervalSince1970) + text)
+    }
+
+    func mark(_ text: String) {
+        print("[MARK] \(text)")
+        fflush(stdout)
+    }
+
+    func pause(_ seconds: Double) {
+        Thread.sleep(forTimeInterval: seconds)
+    }
+
+    // MARK: Launch
+
+    func launch(_ args: [String], live: Bool = false) {
+        app = XCUIApplication()
+        app.launchArguments = (live ? [] : ["-preview"]) + args + ["-uitest"]
+        step("launch \(live ? "LIVE" : "preview") \(args.joined(separator: " "))")
+        app.launch()
+        pause(2)
+    }
+
+    /// Splash: tap anywhere.
+    func passSplash() {
+        pause(2.5)
+        step("tap splash")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+        pause(2)
+    }
+
+    // MARK: Reading the board
+
+    func readDbg() -> Dbg? {
+        let element = app.descendants(matching: .any).matching(identifier: "dbg.state").firstMatch
+        guard element.exists else { return nil }
+        return Dbg(element.label)
+    }
+
+    func tap(_ point: CGPoint) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+    }
+
+    /// A button by its label: exact, then "label, ..." (GlossyButton with subtitle), then contains.
+    func button(_ text: String) -> XCUIElement {
+        let exact = app.buttons.matching(NSPredicate(format: "label ==[c] %@", text)).firstMatch
+        if exact.exists { return exact }
+        let starts = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", text)).firstMatch
+        if starts.exists { return starts }
+        return app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
+    }
+
+    @discardableResult
+    func tapButton(_ text: String, wait: Double = 6, note: String? = nil) -> Bool {
+        let end = Date().addingTimeInterval(wait)
+        repeat {
+            let b = button(text)
+            if b.exists {
+                step("tap button '\(text)'" + (note.map { " (\($0))" } ?? ""))
+                if b.isHittable {
+                    b.tap()
+                } else {
+                    b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                }
+                pause(1.2)
+                return true
+            }
+            pause(0.4)
+        } while Date() < end
+        step("button '\(text)' NOT FOUND")
+        return false
+    }
+
+    /// System alerts (tracking), the UMP consent form, and the close button of a full-screen ad.
+    @discardableResult
+    func handleInterruptions(adsToo: Bool) -> Bool {
+        let alert = springboard.alerts.firstMatch
+        if alert.exists {
+            for label in ["Ask App Not to Track", "Don’t Allow", "Don't Allow", "OK"] where alert.buttons[label].exists {
+                step("system alert '\(alert.label)': tap '\(label)'")
+                alert.buttons[label].tap()
+                pause(1)
+                return true
+            }
+        }
+        for label in ["Do not consent", "Don't consent", "Do Not Consent"] {
+            let b = app.buttons[label]
+            if b.exists {
+                step("consent form: tap '\(label)'")
+                b.tap()
+                pause(1.5)
+                return true
+            }
+        }
+        if adsToo {
+            // Never our own "Close"/"Skip" buttons: this runs only while the readout says an ad is on (or is hidden by one).
+            let predicate = NSPredicate(format: "label CONTAINS[c] 'close ad' OR label CONTAINS[c] 'close advertisement' OR identifier CONTAINS[c] 'close' OR label CONTAINS[c] 'skip ad' OR label CONTAINS[c] 'skip video'")
+            let close = app.buttons.matching(predicate).firstMatch
+            if close.exists {
+                step("full-screen ad: tap '\(close.label)'")
+                close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                pause(1.5)
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Waits while a full-screen ad shows (live AdMob test ad or the -preview stand-in) and closes it when it can.
+    func waitThroughAd(max seconds: Double = 70) {
+        let end = Date().addingTimeInterval(seconds)
+        var lastCornerTap = Date()
+        var said = false
+        while Date() < end {
+            let d = readDbg()
+            if let d = d, !d.ad, d.ov != "waiting" { return }
+            if let d = d, !d.ad {
+                // Between the end of a board and its panel (or the next tutorial step): no ad on screen.
+                pause(0.4)
+                continue
+            }
+            if !said {
+                step("full-screen ad on screen")
+                said = true
+            }
+            if handleInterruptions(adsToo: true) { continue }
+            if Date().timeIntervalSince(lastCornerTap) > 32 {
+                // Test ads put their close button in a corner; try both once the ad had its time.
+                step("ad still open after 30 s: tap top corners")
+                tap(CGPoint(x: 30, y: 70))
+                pause(1)
+                tap(CGPoint(x: app.frame.width - 30, y: 70))
+                lastCornerTap = Date()
+            }
+            pause(1)
+        }
+        step("ad wait timed out")
+    }
+
+    /// Taps the free noodle the readout names until a panel opens (win, fail, rule, ...) or time runs out.
+    /// Returns the panel ("win", "fail", "rule", "midnightover", ...) or "timeout".
+    @discardableResult
+    func play(until seconds: Double = 120, gap: Double = 0.35, live: Bool = false, stopAfterTaps: Int? = nil) -> String {
+        let end = Date().addingTimeInterval(seconds)
+        var taps = 0
+        var missing = 0
+        while Date() < end {
+            guard let d = readDbg() else {
+                missing += 1
+                if handleInterruptions(adsToo: live) { continue }
+                if missing > 40 { return "nodbg" }
+                pause(0.5)
+                continue
+            }
+            missing = 0
+            if d.ad || d.ov == "waiting" {
+                waitThroughAd()
+                continue
+            }
+            if d.ov != "none" { return d.ov }
+            if d.st == "play", let p = d.next {
+                tap(p)
+                taps += 1
+                if let limit = stopAfterTaps, taps >= limit { return "stopped" }
+                pause(gap)
+            } else {
+                pause(0.3)
+            }
+        }
+        return "timeout"
+    }
+
+    /// Bumps blocked noodles `count` times (a heart each), or stops when a panel opens.
+    func bonk(_ count: Int) -> String {
+        var done = 0
+        var tries = 0
+        while done < count, tries < 40 {
+            tries += 1
+            guard let d = readDbg() else { pause(0.5); continue }
+            if d.ov != "none" { return d.ov }
+            if d.st == "play", let p = d.blocked {
+                step("bonk: tap blocked noodle (hearts \(d.hearts))")
+                tap(p)
+                done += 1
+                pause(1.2)
+            } else if d.st == "play", let p = d.next {
+                // Nothing blocked right now: slurp one to change the board.
+                tap(p)
+                pause(0.6)
+            } else {
+                pause(0.4)
+            }
+        }
+        pause(1.5)
+        return readDbg()?.ov ?? "nodbg"
+    }
+
+    func waitFor(_ overlay: String, max seconds: Double = 20) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if let d = readDbg(), d.ov == overlay { return true }
+            pause(0.5)
+        }
+        return false
+    }
+
+    /// Plays a journey level from its start: rule card (Got it), solve, win panel. Returns the final panel.
+    @discardableResult
+    func playLevel(_ label: String, live: Bool, double: Bool = false, next: Bool = true) -> String {
+        step("\(label): start")
+        var result = play(until: 240, live: live)
+        if result == "rule" {
+            pause(2.5)
+            step("\(label): rule card")
+            tapButton("Got it")
+            result = play(until: 240, live: live)
+        }
+        step("\(label): ended with panel '\(result)'")
+        if result == "win" {
+            pause(2.5)
+            if double {
+                if tapButton("Double coins", wait: 3, note: "rewarded ad") {
+                    waitThroughAd(max: 90)
+                    pause(2)
+                }
+            }
+            if next {
+                tapButton("Next")
+                pause(1.5)
+            }
+        }
+        return result
+    }
+
+    func screenshot(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(data: shot.pngRepresentation, uniformTypeIdentifier: "public.png")
+        attachment.name = "shot-\(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        step("screenshot \(name)")
+    }
+
+    func perf(_ tag: String) {
+        if let d = readDbg() {
+            print("[PERF] \(tag) fps=\(d.fps) memMB=\(d.mem) mode=\(d.mode) st=\(d.st) left=\(d.left)")
+        } else {
+            print("[PERF] \(tag) readout not visible")
+        }
+    }
+}
+
+final class RecordTests: SlurpDriver {
+    // 01: fresh install (the workflow uninstalls first), splash, tutorial levels 1-3, the map.
+    func test01FirstStart() {
+        launch([], live: true)
+        passSplash()
+        for stepNumber in 1...3 {
+            step("tutorial step \(stepNumber)")
+            pause(2.5)
+            let result = play(until: 120, gap: 1.0, live: true)
+            step("tutorial step \(stepNumber) ended: \(result)")
+            if result == "win" { break }
+        }
+        pause(3)
+        tapButton("Next", note: "after tutorial")
+        pause(5)
+        step("map after tutorial")
+        pause(3)
+    }
+
+    // 02 + ads log: levels 4-20 in a row (live AdMob test ads), then level 2 again from the map.
+    // The workflow stops the 02 recording at the "[MARK] end-02" line (after level 8).
+    func test02LiveAdsRun() {
+        launch([], live: true)
+        passSplash()
+        step("map")
+        pause(2)
+        tapButton("Play")
+        for level in 4...20 {
+            playLevel("level \(level)", live: true, double: level == 5)
+            if level == 8 {
+                pause(3)
+                mark("end-02")
+            }
+        }
+        // Level 21 is open now: leave it from pause, find level 2 on the map, play it again.
+        pause(2)
+        tapButton("Pause")
+        tapButton("Go to map")
+        pause(2)
+        if findMapLevel(2) {
+            pause(2)
+            playLevel("replay level 2", live: true, next: false)
+            pause(3)
+        } else {
+            step("replay level 2: level 2 NOT FOUND on the map")
+        }
+        mark("end-adslog")
+    }
+
+    func findMapLevel(_ level: Int) -> Bool {
+        let predicate = NSPredicate(format: "label BEGINSWITH %@", "Level \(level),")
+        let scroll = app.scrollViews.firstMatch
+        for direction in [true, false] {
+            for _ in 0..<30 {
+                let b = app.buttons.matching(predicate).firstMatch
+                if b.exists, b.isHittable {
+                    step("map: tap level \(level)")
+                    b.tap()
+                    pause(1.5)
+                    // Some maps open a sheet with Play.
+                    if readDbg() == nil { tapButton("Play", wait: 2) }
+                    return true
+                }
+                if direction { scroll.swipeDown(velocity: .fast) } else { scroll.swipeUp(velocity: .fast) }
+            }
+        }
+        return false
+    }
+
+    // 03: the first level of each new rule, its rule card, then the board to a win.
+    func test03NewRules() {
+        for level in [12, 23, 52, 102, 152, 202, 252] {
+            launch(["-level", "\(level)"])
+            pause(1)
+            playLevel("rule level \(level)", live: false, next: false)
+            pause(2)
+            app.terminate()
+        }
+    }
+
+    // 04: a hard late level from start to the end.
+    func test04HardLevel() {
+        launch(["-level", "240"])
+        pause(2)
+        let result = playLevel("hard level 240", live: false, next: false)
+        step("level 240: \(result)")
+        pause(4)
+    }
+
+    // 05: fail, revive with the (mock) ad, fail again, try again.
+    func test05FailAndRevive() {
+        launch(["-screen", "board", "-level", "36"])
+        pause(2)
+        play(until: 60, stopAfterTaps: 2)
+        var result = bonk(3)
+        step("first fail: \(result)")
+        pause(2.5)
+        if tapButton("Watch an ad", wait: 3) || tapButton("Get 2 hearts", wait: 3) {
+            waitThroughAd(max: 20)
+        }
+        pause(2)
+        result = bonk(3)
+        step("second fail: \(result)")
+        pause(3)
+        tapButton("Try again")
+        pause(2)
+        play(until: 30, stopAfterTaps: 4)
+        pause(2)
+    }
+
+    // 06: Daily Bowl played to the end, Midnight Menu run to game over.
+    func test06Modes() {
+        launch(["-screen", "map"])
+        pause(2)
+        tapButton("Daily Bowl")
+        pause(2.5)
+        tapButton("Play today")
+        let daily = play(until: 180)
+        step("daily ended: \(daily)")
+        pause(3)
+        if daily == "win" { tapButton("Next") }
+        pause(3)
+        tapButton("Close", wait: 3)
+        pause(1)
+        tapButton("Midnight Menu")
+        pause(2.5)
+        tapButton("Start")
+        // One bowl cleared, then mistakes until the run ends.
+        let end = Date().addingTimeInterval(60)
+        var firstBowl = true
+        while Date() < end, firstBowl {
+            if let d = readDbg(), d.mode.hasPrefix("midnight:"), d.mode != "midnight:1" { firstBowl = false; break }
+            play(until: 3)
+        }
+        step("midnight: bowl 2 reached = \(!firstBowl)")
+        pause(1)
+        var result = bonk(3)
+        step("midnight after 3 bonks: \(result)")
+        if result == "fail" {
+            pause(2.5)
+            tapButton("Map", note: "no continue")
+            _ = waitFor("midnightover", max: 20)
+        } else if result == "none" || result == "nodbg" {
+            result = bonk(3)
+        }
+        pause(5)
+        step("midnight over panel")
+        pause(3)
+    }
+
+    // 07: every button of the menus and pages, and back.
+    func test07AllMenus() {
+        launch(["-screen", "map"])
+        pause(2)
+        for side in ["Daily Bowl", "Midnight Menu", "Gift"] {
+            if tapButton(side) { pause(2); tapButton("Close", wait: 3); pause(1) }
+        }
+        if tapButton("No ads") { pause(2.5); tapButton("Close", wait: 3); pause(1) }
+        // Tabs
+        tapButton("Shop")
+        pause(2)
+        app.swipeUp()
+        pause(1.5)
+        app.swipeDown()
+        tapButton("See the pass", wait: 3)
+        pause(2.5)
+        tapButton("Close", wait: 3)
+        pause(1)
+        tapButton("Bowls")
+        pause(2)
+        for tab in ["Rims", "Udo", "Paintings"] { tapButton(tab, wait: 3); pause(2) }
+        tapButton("Kitchen")
+        pause(2.5)
+        tapButton("Put it up", wait: 3)
+        pause(2)
+        tapButton("Settings")
+        pause(2)
+        for toggle in ["Sound", "Music", "Vibration"] { tapButton(toggle, wait: 2); pause(0.8); tapButton(toggle, wait: 2); pause(0.8) }
+        tapButton("How to play", wait: 3)
+        pause(2.5)
+        tapButton("Close", wait: 3)
+        app.swipeUp()
+        pause(1.5)
+        app.swipeDown()
+        tapButton("Journey")
+        pause(2)
+        tapButton("Play")
+        pause(3)
+        tapButton("Pause")
+        pause(2)
+        tapButton("Resume")
+        pause(1.5)
+        tapButton("Pause")
+        pause(1)
+        tapButton("Start again")
+        pause(2.5)
+        tapButton("Pause")
+        pause(1)
+        tapButton("Go to map")
+        pause(3)
+    }
+
+    // 08: double taps, taps during animations, leaving mid-level, background and back, force quit and reopen.
+    func test08Stress() {
+        launch([], live: true)
+        passSplash()
+        tapButton("Play")
+        pause(2)
+        if readDbg()?.ov == "rule" { tapButton("Got it") }
+        // Double taps on free noodles and taps while they fly.
+        for _ in 0..<3 {
+            if let d = readDbg(), let p = d.next {
+                step("double tap free noodle")
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y)).doubleTap()
+                pause(0.15)
+                if let d2 = readDbg(), let p2 = d2.next {
+                    step("tap during slurp animation")
+                    tap(p2)
+                }
+                pause(0.8)
+            }
+        }
+        step("double tap on Pause")
+        let pauseButton = button("Pause")
+        if pauseButton.exists { pauseButton.doubleTap() }
+        pause(2)
+        tapButton("Resume")
+        pause(1)
+        // Leave mid-level and come back.
+        tapButton("Pause")
+        tapButton("Go to map")
+        pause(2)
+        tapButton("Play")
+        pause(2)
+        play(until: 20, stopAfterTaps: 2)
+        step("app to background (home)")
+        XCUIDevice.shared.press(.home)
+        pause(5)
+        step("app back to foreground")
+        app.activate()
+        pause(3)
+        tapButton("Resume", wait: 3)
+        play(until: 20, stopAfterTaps: 2)
+        step("force quit (terminate)")
+        app.terminate()
+        pause(3)
+        step("reopen")
+        app.launch()
+        passSplash()
+        pause(3)
+        step("after reopen: board should come back")
+        play(until: 20, stopAfterTaps: 3)
+        // Double tap on Next of the win panel.
+        let result = play(until: 120)
+        if result == "win" {
+            pause(2.5)
+            step("double tap on Next")
+            let next = button("Next")
+            if next.exists { next.doubleTap() }
+            pause(3)
+        }
+        if let d = readDbg(), d.ov == "rule" { tapButton("Got it") }
+        pause(3)
+    }
+}
+
+final class CaptureTests: SlurpDriver {
+    /// A noodle halfway out and a bonk, captured with XCUIScreen (attachments, exported by the workflow).
+    func testHalfwayAndBonk() {
+        launch(["-screen", "board", "-level", "26"])
+        pause(4)
+        if let d = readDbg(), let p = d.next {
+            tap(p)
+            pause(0.22)
+            screenshot("noodle-halfway-out")
+        }
+        pause(2)
+        if let d = readDbg(), let p = d.blocked {
+            tap(p)
+            pause(0.12)
+            screenshot("bonk")
+            pause(0.25)
+            screenshot("bonk-after")
+        }
+        pause(1.5)
+        // The hint helper, peek, chopsticks (with their counts as they are).
+        for helper in ["Hint", "Peek"] {
+            if tapButton(helper, wait: 2) {
+                pause(1.0)
+                screenshot("helper-\(helper.lowercased())")
+                pause(1)
+            }
+        }
+        if tapButton("Chopsticks", wait: 2) {
+            pause(0.8)
+            screenshot("helper-chopsticks")
+        }
+        // Three bonks: the fail panel after a real fail (not the preset).
+        _ = bonk(3)
+        pause(2)
+        screenshot("fail-real")
+    }
+
+    /// The win panel after a real win, and the tutorial step 2 / 3.
+    func testRealWinAndTutorial() {
+        launch(["-screen", "board", "-level", "2"])
+        pause(3)
+        let result = play(until: 90)
+        if result == "win" {
+            pause(3)
+            screenshot("win-real")
+        }
+        launch(["-screen", "tutorial"])
+        pause(3)
+        play(until: 40, gap: 1.0)
+        pause(3)
+        screenshot("tutorial-step-2")
+    }
+}
+
+final class PerfTests: SlurpDriver {
+    private func launchMetric(level: Int) {
+        let target = XCUIApplication()
+        target.launchArguments = ["-preview", "-screen", "board", "-level", "\(level)"]
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        print("[PERF] launch metric for level \(level) (cold launch to responsive, simulator)")
+        measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)], options: options) {
+            target.launch()
+        }
+        target.terminate()
+    }
+
+    private func sample(level: Int) {
+        launch(["-screen", "board", "-level", "\(level)"])
+        let start = Date()
+        perf("level=\(level) t=0")
+        // Play for 20 s, sampling every ~4 s.
+        var nextSample = 4.0
+        while Date().timeIntervalSince(start) < 20 {
+            let result = play(until: 1.5, gap: 0.3)
+            if result != "timeout" && result != "stopped" { break }
+            let t = Date().timeIntervalSince(start)
+            if t >= nextSample {
+                perf(String(format: "level=%d t=%.0f", level, t))
+                nextSample += 4
+            }
+        }
+        perf("level=\(level) end")
+    }
+
+    func testPerfLevel001() { launchMetric(level: 1); sample(level: 1) }
+    func testPerfLevel140() { launchMetric(level: 140); sample(level: 140) }
+    func testPerfLevel300() { launchMetric(level: 300); sample(level: 300) }
+
+    /// Midnight Menu played without mistakes for 5 minutes; fps and memory every 15 s.
+    func testPerfMidnight5Min() {
+        launch(["-screen", "midnightplay"])
+        let start = Date()
+        var nextSample = 0.0
+        while Date().timeIntervalSince(start) < 300 {
+            let result = play(until: 2, gap: 0.3)
+            let t = Date().timeIntervalSince(start)
+            if t >= nextSample {
+                perf(String(format: "midnight t=%.0f", t))
+                nextSample += 15
+            }
+            if result == "fail" || result == "midnightover" {
+                print("[PERF] midnight run ended early at t=\(Int(t)) with \(result)")
+                break
+            }
+        }
+        perf("midnight t=300 end")
+    }
+}
+
+final class AdsLogPreviewTests: SlurpDriver {
+    /// Backup ads log with the -preview mock ads (1 s stand-in), fresh save: levels 1-20, then level 2 again.
+    func testAdsLogPreview() {
+        launch(["-level", "1", "-noseed"])
+        for level in 1...20 {
+            playLevel("preview level \(level)", live: false)
+        }
+        pause(2)
+        tapButton("Pause")
+        tapButton("Go to map")
+        pause(2)
+        let predicate = NSPredicate(format: "label BEGINSWITH %@", "Level 2,")
+        let scroll = app.scrollViews.firstMatch
+        var found = false
+        for direction in [true, false] where !found {
+            for _ in 0..<30 {
+                let b = app.buttons.matching(predicate).firstMatch
+                if b.exists, b.isHittable {
+                    b.tap()
+                    found = true
+                    break
+                }
+                if direction { scroll.swipeDown(velocity: .fast) } else { scroll.swipeUp(velocity: .fast) }
+            }
+        }
+        if found {
+            pause(1.5)
+            if readDbg() == nil { tapButton("Play", wait: 2) }
+            playLevel("preview replay level 2", live: false, next: false)
+        } else {
+            step("preview replay level 2: NOT FOUND on the map")
+        }
+        mark("end-adslog-preview")
+    }
+}

@@ -1,0 +1,407 @@
+name: Review capture (R01)
+
+# R01 review hand-off: one Debug build, then screenshots (390 / 375 / 440 pt), screen recordings driven by
+# app/SlurpUITests, logs (build, tests, console, ads, performance, crashes). Artifact: review-r01.
+# Manual only. Owner: review capture agent.
+on:
+  # A push to review/r01 runs everything only when the commit message has [capture] (workflow_dispatch needs the
+  # file on the default branch).
+  push:
+    branches: [review/r01]
+  workflow_dispatch:
+    inputs:
+      recordings:
+        description: "Record the eight videos (UI tests)"
+        type: boolean
+        default: true
+      adslog_preview:
+        description: "Also run the -preview ads log (mock ads, levels 1-20)"
+        type: boolean
+        default: true
+      perf:
+        description: "Run the performance tests"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-capture-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[capture]') }}
+    runs-on: macos-26
+    timeout-minutes: 175
+    env:
+      OUT: ${{ runner.temp }}/review-r01
+      DD: ${{ runner.temp }}/dd
+      BUNDLE: lv.slurp.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner + Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -z "$X" ] && X=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+          mkdir -p "$OUT/screens/390" "$OUT/screens/375" "$OUT/screens/440" "$OUT/video" "$OUT/logs/crashes" "$RUNNER_TEMP/raw" "$RUNNER_TEMP/xcres"
+          { echo "commit: $GITHUB_SHA"; echo "ref: $GITHUB_REF"; xcodebuild -version; sw_vers; echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; } > "$OUT/logs/environment.txt"
+
+      - name: Tools
+        run: |
+          brew install xcodegen ffmpeg >/dev/null 2>&1 || brew install xcodegen ffmpeg
+          cd app && xcodegen generate
+
+      - name: Simulators (390x844, 375x667, 440x956)
+        id: sims
+        run: |
+          RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x.get('isAvailable') and x.get('platform')=='iOS']; r.sort(key=lambda x:[int(p) for p in x['version'].split('.')]); print(r[-1]['identifier'])")
+          echo "runtime: $RT" | tee -a "$OUT/logs/devices.txt"
+          xcrun simctl list devicetypes | grep -i iphone >> "$OUT/logs/devices.txt"
+          mksim() {
+            local name=$1; shift
+            for t in "$@"; do
+              if id=$(xcrun simctl create "$name" "com.apple.CoreSimulator.SimDeviceType.$t" "$RT" 2>/dev/null); then
+                echo "$name -> $t ($id)" | tee -a "$OUT/logs/devices.txt" >&2
+                echo "$id"; return 0
+              fi
+            done
+            return 1
+          }
+          U390=$(mksim R01-390 iPhone-16e iPhone-14 iPhone-13)
+          U375=$(mksim R01-375 iPhone-SE-3rd-generation "iPhone-SE--2nd-generation-" iPhone-8)
+          U440=$(mksim R01-440 iPhone-16-Pro-Max iPhone-17-Pro-Max)
+          echo "u390=$U390" >> "$GITHUB_OUTPUT"
+          echo "u375=$U375" >> "$GITHUB_OUTPUT"
+          echo "u440=$U440" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$U390"
+          xcrun simctl bootstatus "$U390" -b >/dev/null
+
+      - name: Build (Debug, simulator) -> logs/build.txt
+        working-directory: app
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project Slurp.xcodeproj -scheme SlurpReview -configuration Debug \
+            -destination "id=${{ steps.sims.outputs.u390 }}" \
+            -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO > "$OUT/logs/build.txt" 2>&1 || true
+          echo "warnings (unique): $(grep -E 'warning:' "$OUT/logs/build.txt" | sort -u | wc -l)" | tee "$OUT/logs/build-summary.txt"
+          grep -E "warning:" "$OUT/logs/build.txt" | sort -u >> "$OUT/logs/build-summary.txt" || true
+          grep -E "error:" "$OUT/logs/build.txt" | sort -u | head -50 || true
+          tail -3 "$OUT/logs/build.txt"
+          grep -qF "** TEST BUILD SUCCEEDED **" "$OUT/logs/build.txt"
+
+      - name: Unit tests -> logs/tests.txt
+        working-directory: app
+        run: |
+          xcodebuild test-without-building \
+            -project Slurp.xcodeproj -scheme SlurpReview -configuration Debug \
+            -destination "id=${{ steps.sims.outputs.u390 }}" -only-testing:SlurpTests \
+            -derivedDataPath "$DD" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/xcres/unit.xcresult" \
+            CODE_SIGNING_ALLOWED=NO > "$OUT/logs/tests.txt" 2>&1 || true
+          grep -E "Executed [0-9]+ tests|[*][*] TEST" "$OUT/logs/tests.txt" | tail -5 || true
+
+      - name: Screenshots 390 (simctl)
+        run: |
+          U=${{ steps.sims.outputs.u390 }}
+          APP=$(find "$DD/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name "Slurp.app" | head -1)
+          xcrun simctl install "$U" "$APP"
+          xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 --dataNetwork wifi || true
+          shot() {
+            local dir=$1 name=$2; shift 2
+            xcrun simctl terminate "$U" "$BUNDLE" >/dev/null 2>&1 || true
+            sleep 1
+            xcrun simctl launch "$U" "$BUNDLE" "$@" >/dev/null
+            sleep ${WAIT:-8}
+            xcrun simctl io "$U" screenshot "$OUT/screens/$dir/$name.png" >/dev/null 2>&1
+            echo "$dir/$name.png <- $*" >> "$OUT/logs/screens-launch-args.txt"
+          }
+          while IFS='|' read -r name args; do
+            [ -z "$name" ] && continue
+            shot 390 "$name" $args
+          done <<'EOF'
+          01_splash|-preview -screen splash
+          02_tutorial|-preview -screen tutorial
+          03_map|-preview -screen map
+          04_play_ramen|-preview -screen play -level 26
+          05_play_trattoria|-preview -screen play -level 58
+          06_play_garden|-preview -screen play -level 102
+          07_play_beach|-preview -screen play -level 152
+          08_play_space|-preview -screen play -level 206
+          09_play_royal|-preview -screen play -level 262
+          10_win|-preview -screen win
+          11_fail|-preview -screen fail
+          12_daily|-preview -screen daily
+          13_midnight|-preview -screen midnight
+          14_paintings|-preview -screen bowls
+          15_rims|-preview -screen rims
+          16_hats|-preview -screen hats
+          17_kitchen|-preview -screen kitchen
+          18_shop|-preview -screen shop
+          19_pass|-preview -screen pass
+          20_settings|-preview -screen settings
+          21_ad|-preview -screen ad
+          22_rule_card|-preview -screen rule -level 12
+          23_pause|-preview -screen pause
+          24_gift|-preview -screen gift
+          25_midnight_over|-preview -screen midnightover
+          26_refill|-preview -screen refill
+          27_howto|-preview -screen howto
+          28_hard_level|-preview -screen hard -level 140
+          level-001|-preview -screen play -level 1
+          level-051|-preview -screen play -level 51
+          level-101|-preview -screen play -level 101
+          level-151|-preview -screen play -level 151
+          level-201|-preview -screen play -level 201
+          level-251|-preview -screen play -level 251
+          level-010|-preview -screen play -level 10
+          level-060|-preview -screen play -level 60
+          level-140|-preview -screen play -level 140
+          level-240|-preview -screen play -level 240
+          level-290|-preview -screen play -level 290
+          level-300|-preview -screen play -level 300
+          level-012-rulecard|-preview -screen rule -level 12
+          level-012|-preview -screen play -level 12
+          level-023-rulecard|-preview -screen rule -level 23
+          level-023|-preview -screen play -level 23
+          level-052-rulecard|-preview -screen rule -level 52
+          level-052|-preview -screen play -level 52
+          level-102-rulecard|-preview -screen rule -level 102
+          level-102|-preview -screen play -level 102
+          level-152-rulecard|-preview -screen rule -level 152
+          level-152|-preview -screen play -level 152
+          level-202-rulecard|-preview -screen rule -level 202
+          level-202|-preview -screen play -level 202
+          level-252-rulecard|-preview -screen rule -level 252
+          level-252|-preview -screen play -level 252
+          level-012-natural-start|-preview -level 12
+          daily-bowl-board|-preview -screen dailyplay
+          midnight-menu-board|-preview -screen midnightplay
+          udos-kitchen|-preview -screen kitchen
+          popup-shopoffline|-preview -screen shopoffline
+          popup-refill-peek|-preview -screen refill
+          popup-gift|-preview -screen gift
+          popup-ad-placeholder|-preview -screen ad
+          popup-skintry|-preview -screen skintry
+          popup-pause|-preview -screen pause
+          popup-midnight-over|-preview -screen midnightover
+          empty-map-new-player|-preview -screen map -noseed
+          empty-paintings-new-player|-preview -screen bowls -noseed
+          empty-kitchen-new-player|-preview -screen kitchen -noseed
+          empty-shop-new-player|-preview -screen shop -noseed
+          locked-midnight-new-player|-preview -screen midnight -noseed
+          live-splash-first-start|-screen none
+          EOF
+          ls "$OUT/screens/390" | wc -l
+
+      - name: Action screenshots (UI test, XCUIScreen)
+        working-directory: app
+        run: |
+          U=${{ steps.sims.outputs.u390 }}
+          xcodebuild test-without-building -project Slurp.xcodeproj -scheme SlurpReview -configuration Debug \
+            -destination "id=$U" -only-testing:SlurpUITests/CaptureTests -derivedDataPath "$DD" \
+            -resultBundlePath "$RUNNER_TEMP/xcres/capture.xcresult" CODE_SIGNING_ALLOWED=NO > "$OUT/logs/uitest-captures.txt" 2>&1 || true
+          mkdir -p "$RUNNER_TEMP/att"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/xcres/capture.xcresult" --output-path "$RUNNER_TEMP/att" || true
+          python3 - "$RUNNER_TEMP/att" "$OUT/screens/390" <<'PY'
+          import json, os, re, shutil, sys
+          src, dst = sys.argv[1], sys.argv[2]
+          path = os.path.join(src, "manifest.json")
+          if not os.path.exists(path):
+              print("no manifest"); sys.exit(0)
+          for test in json.load(open(path)):
+              for a in test.get("attachments", []):
+                  name = a.get("suggestedHumanReadableName", "")
+                  m = re.match(r"shot-([A-Za-z0-9\-]+)", name)
+                  if m:
+                      out = os.path.join(dst, "uitest-" + m.group(1) + ".png")
+                      shutil.copy(os.path.join(src, a["exportedFileName"]), out)
+                      print("saved", out)
+          PY
+          grep -E "\[STEP|Test Case|error" "$OUT/logs/uitest-captures.txt" | tail -60 || true
+
+      - name: Recordings (UI tests on the 390 simulator)
+        if: ${{ github.event_name == 'push' || inputs.recordings }}
+        working-directory: app
+        run: |
+          U=${{ steps.sims.outputs.u390 }}
+          # Console of the whole recorded session (all levels), filtered later.
+          xcrun simctl spawn "$U" log stream --level debug --style compact \
+            --predicate 'process == "Slurp" OR subsystem == "lv.slurp.app"' > "$OUT/logs/console-stream-full.txt" 2>&1 &
+          LOGPID=$!
+          now() { python3 -c 'import time; print("%.3f" % time.time())'; }
+          record() {
+            local name=$1 test=$2 stop=${3:-}
+            local raw="$RUNNER_TEMP/raw/$name.mp4" log="$OUT/logs/uitest-$name.txt"
+            xcrun simctl io "$U" recordVideo --codec=h264 --force "$raw" > "$RUNNER_TEMP/raw/$name.rec.txt" 2>&1 &
+            local rp=$!
+            sleep 2
+            now > "$RUNNER_TEMP/raw/$name.start"
+            echo "== $name: $test (start $(cat $RUNNER_TEMP/raw/$name.start))"
+            xcodebuild test-without-building -project Slurp.xcodeproj -scheme SlurpReview -configuration Debug \
+              -destination "id=$U" -only-testing:"$test" -derivedDataPath "$DD" \
+              -resultBundlePath "$RUNNER_TEMP/xcres/$name.xcresult" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 &
+            local xp=$!
+            if [ -n "$stop" ]; then
+              while kill -0 $xp 2>/dev/null; do
+                grep -qF "[MARK] $stop" "$log" && break
+                sleep 1
+              done
+            else
+              wait $xp || true
+            fi
+            sleep 2
+            now > "$RUNNER_TEMP/raw/$name.stop"
+            kill -INT $rp 2>/dev/null || true
+            wait $rp 2>/dev/null || true
+            if [ -n "$stop" ]; then wait $xp || true; fi
+            grep -E "Test Case .*(passed|failed)|Executed" "$log" | tail -3 || true
+          }
+          # Live: fresh install, tutorial, levels 4-20 with AdMob test ads, then stress.
+          xcrun simctl terminate "$U" "$BUNDLE" >/dev/null 2>&1 || true
+          xcrun simctl uninstall "$U" "$BUNDLE" || true
+          xcrun simctl privacy "$U" reset all "$BUNDLE" || true
+          record 01-first-start SlurpUITests/RecordTests/test01FirstStart
+          record 02-ads-levels-4-to-8 SlurpUITests/RecordTests/test02LiveAdsRun end-02
+          record 08-stress SlurpUITests/RecordTests/test08Stress
+          # -preview (mock ads, throw-away save).
+          record 03-new-rules SlurpUITests/RecordTests/test03NewRules
+          record 04-hard-level SlurpUITests/RecordTests/test04HardLevel
+          record 05-fail-and-revive SlurpUITests/RecordTests/test05FailAndRevive
+          record 06-modes SlurpUITests/RecordTests/test06Modes
+          record 07-all-menus SlurpUITests/RecordTests/test07AllMenus
+          kill $LOGPID 2>/dev/null || true
+          ls -la "$RUNNER_TEMP/raw"
+
+      - name: Ads log with -preview mock ads (levels 1-20, replay 2)
+        if: ${{ github.event_name == 'push' || inputs.adslog_preview }}
+        working-directory: app
+        run: |
+          U=${{ steps.sims.outputs.u390 }}
+          xcrun simctl spawn "$U" log stream --level debug --style compact \
+            --predicate 'subsystem == "lv.slurp.app"' > "$OUT/logs/ads-preview-stream.txt" 2>&1 &
+          LOGPID=$!
+          xcodebuild test-without-building -project Slurp.xcodeproj -scheme SlurpReview -configuration Debug \
+            -destination "id=$U" -only-testing:SlurpUITests/AdsLogPreviewTests -derivedDataPath "$DD" \
+            -resultBundlePath "$RUNNER_TEMP/xcres/adslog-preview.xcresult" CODE_SIGNING_ALLOWED=NO > "$OUT/logs/uitest-adslog-preview.txt" 2>&1 || true
+          kill $LOGPID 2>/dev/null || true
+          grep -c "\[ADS\]" "$OUT/logs/ads-preview-stream.txt" || true
+
+      - name: Performance (simulator)
+        if: ${{ github.event_name == 'push' || inputs.perf }}
+        working-directory: app
+        run: |
+          U=${{ steps.sims.outputs.u390 }}
+          xcodebuild test-without-building -project Slurp.xcodeproj -scheme SlurpReview -configuration Debug \
+            -destination "id=$U" -only-testing:SlurpUITests/PerfTests -derivedDataPath "$DD" \
+            -resultBundlePath "$RUNNER_TEMP/xcres/perf.xcresult" CODE_SIGNING_ALLOWED=NO > "$OUT/logs/uitest-perf.txt" 2>&1 || true
+          grep -E "\[PERF\]|measured \[" "$OUT/logs/uitest-perf.txt" | tail -80 || true
+
+      - name: Screenshots 375 and 440 (simctl)
+        if: always()
+        run: |
+          APP=$(find "$DD/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name "Slurp.app" | head -1)
+          xcrun simctl shutdown "${{ steps.sims.outputs.u390 }}" || true
+          for pair in "375:${{ steps.sims.outputs.u375 }}" "440:${{ steps.sims.outputs.u440 }}"; do
+            dir=${pair%%:*}; U=${pair#*:}
+            [ -z "$U" ] && { echo "no simulator for $dir"; continue; }
+            xcrun simctl boot "$U" || true
+            xcrun simctl bootstatus "$U" -b >/dev/null
+            xcrun simctl install "$U" "$APP"
+            xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 --dataNetwork wifi || true
+            while IFS='|' read -r name args; do
+              [ -z "$name" ] && continue
+              xcrun simctl terminate "$U" "$BUNDLE" >/dev/null 2>&1 || true
+              sleep 1
+              xcrun simctl launch "$U" "$BUNDLE" $args >/dev/null
+              sleep 8
+              xcrun simctl io "$U" screenshot "$OUT/screens/$dir/$name.png" >/dev/null 2>&1
+              echo "$dir/$name.png <- $args" >> "$OUT/logs/screens-launch-args.txt"
+            done <<'EOF'
+          01_splash|-preview -screen splash
+          03_map|-preview -screen map
+          level-001|-preview -screen play -level 1
+          level-140|-preview -screen play -level 140
+          level-300|-preview -screen play -level 300
+          10_win|-preview -screen win
+          11_fail|-preview -screen fail
+          18_shop|-preview -screen shop
+          19_pass|-preview -screen pass
+          20_settings|-preview -screen settings
+          EOF
+            xcrun simctl shutdown "$U" || true
+          done
+
+      - name: Videos (30 fps CFR, 720 wide), step times, logs, crashes
+        if: always()
+        run: |
+          for raw in "$RUNNER_TEMP"/raw/*.mp4; do
+            [ -f "$raw" ] || continue
+            name=$(basename "$raw" .mp4)
+            ffprobe -v error -show_entries stream=width,height,avg_frame_rate,r_frame_rate,nb_frames -show_entries format=duration -of compact "$raw" > "$OUT/video/$name.source-info.txt" 2>&1 || true
+            ffmpeg -loglevel error -y -i "$raw" -vf "fps=30,scale=720:-2" -c:v libx264 -preset medium -crf 27 -pix_fmt yuv420p -movflags +faststart -an "$OUT/video/$name.mp4" || cp "$raw" "$OUT/video/$name.mp4"
+          done
+          python3 - "$RUNNER_TEMP/raw" "$OUT/logs" "$OUT/video" <<'PY'
+          import os, re, sys
+          raw, logs, video = sys.argv[1:4]
+          for f in sorted(os.listdir(raw)):
+              if not f.endswith(".start"): continue
+              name = f[:-6]
+              start = float(open(os.path.join(raw, f)).read().strip())
+              log = os.path.join(logs, "uitest-%s.txt" % name)
+              if not os.path.exists(log): continue
+              out = []
+              for line in open(log, errors="replace"):
+                  m = re.search(r"\[STEP (\d+\.\d+)\] (.*)", line)
+                  if m:
+                      t = float(m.group(1)) - start
+                      if t < 0: continue
+                      out.append("%d:%05.2f  %s" % (int(t // 60), t % 60, m.group(2)))
+              open(os.path.join(video, name + ".steps.txt"), "w").write(
+                  "Times from the UI test log, relative to the start of the recording (about +-1 s).\n" + "\n".join(out) + "\n")
+          PY
+          # Ads decisions.
+          {
+            echo "# AdDirector decisions (DEBUG log line [ADS], AdDirector.debugLog). Simulator, Debug build $GITHUB_SHA."
+            echo "## LIVE session: AdMob test ads, real save. Tutorial levels 1-3 (no AdDirector call), levels 4-20 in a row, then level 2 again"
+            grep -h "\[ADS\]" "$OUT/logs/console-stream-full.txt" 2>/dev/null || echo "(no lines)"
+            echo
+            echo "## LIVE analytics lines about ads (ad_shown / ad_skipped / ad_not_ready / rewarded)"
+            grep -hE "ad_shown|ad_skipped|ad_not_ready|rewarded" "$OUT/logs/console-stream-full.txt" 2>/dev/null | grep -v "\[ADS\]" | head -400 || true
+            echo
+            echo "## PREVIEW session: mock ads (1 s stand-in), fresh save, -level 1 -noseed, levels 1-20 then level 2 again"
+            grep -h "\[ADS\]" "$OUT/logs/ads-preview-stream.txt" 2>/dev/null || echo "(not run or no lines)"
+          } > "$OUT/logs/ads-log.txt"
+          # Console: warnings and errors (types E = error, F = fault, plus lines that say warning/error/fail).
+          if [ -f "$OUT/logs/console-stream-full.txt" ]; then
+            grep -E "^[0-9-]+ [0-9:.]+ +(E|F) |[Ww]arning|[Ee]rror|[Ff]ail" "$OUT/logs/console-stream-full.txt" > "$OUT/logs/console.txt" || true
+            gzip -9 -k "$OUT/logs/console-stream-full.txt" && rm "$OUT/logs/console-stream-full.txt"
+          fi
+          [ -f "$OUT/logs/ads-preview-stream.txt" ] && gzip -9 "$OUT/logs/ads-preview-stream.txt" || true
+          # Performance.
+          {
+            echo "# Performance. Device: iOS SIMULATOR on a GitHub macos-26 runner (not a phone; simulator numbers are not device numbers)."
+            echo "# fps = CADisplayLink callbacks on the main run loop in the last second (DebugFrameMeter), mem = phys_footprint MB."
+            echo "# Launch = XCTApplicationLaunchMetric(waitUntilResponsive: true), 3 runs, app opened straight on the level (-preview -screen board -level N)."
+            grep -hE "\[PERF\]|measured \[|Test Case .*PerfTests" "$OUT/logs/uitest-perf.txt" 2>/dev/null || echo "(not run)"
+          } > "$OUT/logs/performance.txt"
+          # Crashes.
+          found=0
+          for f in ~/Library/Logs/DiagnosticReports/*.ips ~/Library/Logs/DiagnosticReports/*.crash; do
+            [ -f "$f" ] || continue
+            if grep -qE "Slurp|lv\.slurp" "$f"; then cp "$f" "$OUT/logs/crashes/"; found=1; fi
+          done
+          [ $found = 0 ] && echo "NONE: no Slurp crash report in ~/Library/Logs/DiagnosticReports after the whole run ($(date -u))." > "$OUT/logs/crashes/NONE.txt"
+          du -sh "$OUT"/* || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-r01
+          path: ${{ runner.temp }}/review-r01
+          retention-days: 14
+          if-no-files-found: warn

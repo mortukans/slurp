@@ -1,5 +1,8 @@
 import Combine
 import Foundation
+#if DEBUG
+import os
+#endif
 
 // MARK: - Public API (money agent). Every ad moment of handoff/02_DESIGN/MONETIZATION.md and where the shell calls it
 //
@@ -115,9 +118,16 @@ final class AdDirector: ObservableObject {
         switch decision {
         case .skip(let reason):
             analytics.log(.adSkipped(kind: FullScreenAdKind.interstitial.rawValue, reason: reason.rawValue))
+            #if DEBUG
+            debugLog("interstitial", trigger.rawValue, level: level, context: context, result: "skipped", reason: reason.rawValue)
+            #endif
             return false
         case .show:
             let shown = await ads.showInterstitial()
+            #if DEBUG
+            debugLog("interstitial", trigger.rawValue, level: level, context: context,
+                     result: shown ? "shown" : "skipped", reason: shown ? "pacer allowed" : "pacer allowed, no ad ready")
+            #endif
             if shown {
                 history.recordInterstitial(at: Date().timeIntervalSince1970)
                 analytics.log(.adShown(kind: FullScreenAdKind.interstitial.rawValue, placement: trigger.rawValue))
@@ -140,6 +150,10 @@ final class AdDirector: ObservableObject {
     func watchRewarded(_ placement: RewardedPlacement) async -> RewardedOutcome {
         guard AdPacer.rewarded(rules: config.values.ads).shouldShow else { return .notAvailable }
         let outcome = await ads.showRewarded()
+        #if DEBUG
+        debugLog("rewarded", placement.rawValue, level: nil, context: makeContext(currentLevel: nil),
+                 result: outcome == .notAvailable ? "skipped" : "shown", reason: "player tap, outcome \(outcome)")
+        #endif
         switch outcome {
         case .earned, .closedEarly:
             history.recordRewarded(at: Date().timeIntervalSince1970)
@@ -177,6 +191,11 @@ final class AdDirector: ObservableObject {
             history: history,
             rules: config.values.ads
         )
+        #if DEBUG
+        if case .skip(let reason) = decision {
+            debugLog("appOpen", "return", level: nil, context: context, result: "skipped", reason: reason.rawValue)
+        }
+        #endif
         guard decision.shouldShow else {
             if case .skip(let reason) = decision {
                 analytics.log(.adSkipped(kind: FullScreenAdKind.appOpen.rawValue, reason: reason.rawValue))
@@ -184,6 +203,10 @@ final class AdDirector: ObservableObject {
             return
         }
         let shown = await ads.showAppOpen()
+        #if DEBUG
+        debugLog("appOpen", "return", level: nil, context: context, result: shown ? "shown" : "skipped",
+                 reason: shown ? "pacer allowed" : "pacer allowed, no ad ready")
+        #endif
         if shown {
             history.recordAppOpen(at: Date().timeIntervalSince1970)
             analytics.log(.adShown(kind: FullScreenAdKind.appOpen.rawValue, placement: "return"))
@@ -191,6 +214,20 @@ final class AdDirector: ObservableObject {
             analytics.log(.adNotReady(kind: FullScreenAdKind.appOpen.rawValue))
         }
     }
+
+    #if DEBUG
+    /// R01 review helper (DEBUG only): one line per ad decision, for logs/ads-log.txt
+    /// (`log stream --predicate 'subsystem == "lv.slurp.app" AND category == "ads-debug"'`).
+    private static let debugLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "game", category: "ads-debug")
+
+    private func debugLog(_ kind: String, _ trigger: String, level: Int?, context: AdContext, result: String, reason: String) {
+        let time = ISO8601DateFormatter().string(from: Date())
+        let line = "[ADS] time=\(time) kind=\(kind) trigger=\(trigger) level=\(level.map(String.init) ?? "-") "
+            + "progressLevel=\(context.progressLevel) result=\(result) reason=\(reason) "
+            + "banner=\(showsBanner(currentLevel: level) ? "on" : "off")"
+        Self.debugLogger.notice("\(line, privacy: .public)")
+    }
+    #endif
 
     // MARK: Banner
 

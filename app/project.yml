@@ -152,7 +152,35 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: lv.slurp.app.tests
 
+  # R01 review capture (.github/workflows/review-capture.yml): drives the Debug app with coordinate taps.
+  SlurpUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: SlurpUITests
+    dependencies:
+      - target: Slurp
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: lv.slurp.app.uitests
+        TEST_TARGET_NAME: Slurp
+
 schemes:
+  # R01 review capture only: unit tests and UI tests from one build-for-testing.
+  SlurpReview:
+    build:
+      targets:
+        Slurp: all
+        SlurpTests: [test]
+        SlurpUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - SlurpTests
+        - SlurpUITests
   Slurp:
     build:
       targets:

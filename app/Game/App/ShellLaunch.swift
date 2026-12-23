@@ -10,6 +10,9 @@ struct ShellLaunch {
     var seedsProgress = false
     /// `shopoffline`: the shop as it looks when the App Store does not answer (Store.simulateOfflineForScreenshots).
     var pricesOffline = false
+    /// DEBUG review helper: the journey level whose rule card is marked as seen before the board opens, so
+    /// `-screen play -level 152` shows the bare board (the card itself: `-screen rule -level 152`).
+    var debugRuleSeenLevel: Int?
 
     /// The value after a launch argument, for example "map" in `-preview -screen map`.
     static func value(_ name: String, in arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
@@ -19,6 +22,21 @@ struct ShellLaunch {
 
     // swiftlint:disable:next cyclomatic_complexity
     init(screen: String?) {
+        #if DEBUG
+        // Review helper (R01, DEBUG only, with -preview): `-level N` opens journey level N (alone: the normal start
+        // of that level, rule card included; with -screen play/board/hard/pause/win/fail/rule/refill: that screen on
+        // level N). `-noseed` keeps the fresh save instead of the level-87 screenshot player.
+        let debugLevel = ShellLaunch.debugLevel
+        let noSeed = ShellLaunch.hasDebugFlag("-noseed")
+        if screen == nil, let level = debugLevel {
+            seedsProgress = !noSeed
+            route = .play(ShellPlayRequest(mode: .journey(level: level)))
+            return
+        }
+        func lv(_ normal: Int) -> Int { debugLevel ?? normal }
+        #else
+        func lv(_ normal: Int) -> Int { normal }
+        #endif
         guard let screen = screen else { return }
         seedsProgress = true
         func play(_ mode: ShellPlayMode, _ preset: ShellPlayRequest.Preset = .none) -> ShellRoute {
@@ -34,21 +52,21 @@ struct ShellLaunch {
         case "map", "home":
             route = .map
         case "play":
-            route = play(.journey(level: 26))
+            route = play(.journey(level: lv(26)))
         case "hard":
-            route = play(.journey(level: 140))
+            route = play(.journey(level: lv(140)))
         case "hard30":
             route = play(.journey(level: 30))
         case "pause":
-            route = play(.journey(level: 26), .pause)
+            route = play(.journey(level: lv(26)), .pause)
         case "win":
-            route = play(.journey(level: 36), .win)
+            route = play(.journey(level: lv(36)), .win)
         case "fail":
-            route = play(.journey(level: 36), .fail)
+            route = play(.journey(level: lv(36)), .fail)
         case "rule":
-            route = play(.journey(level: 12), .rule)
+            route = play(.journey(level: lv(12)), .rule)
         case "refill":
-            route = play(.journey(level: 26), .refill)
+            route = play(.journey(level: lv(26)), .refill)
         case "daily":
             route = .map
             sheet = .daily
@@ -89,8 +107,47 @@ struct ShellLaunch {
         case "ad":
             route = .map
             sheet = .ad
+        #if DEBUG
+        case "board":
+            route = play(.journey(level: lv(26)))
+        case "dailyplay":
+            route = play(.daily)
+        case "midnightplay":
+            route = play(.midnight)
+        #endif
         default:
             seedsProgress = false
         }
+        #if DEBUG
+        if noSeed { seedsProgress = false }
+        if let level = debugLevel, ["play", "board", "hard", "pause", "refill"].contains(screen) {
+            debugRuleSeenLevel = level
+        }
+        #endif
     }
+
+    /// Builds the progress once (ShellRoot's StateObject autoclosure): the screenshot seed and, DEBUG only, the
+    /// rule card of `debugRuleSeenLevel` marked as seen.
+    @MainActor
+    static func makeProgress(services: GameServices, launch: ShellLaunch) -> ShellProgress {
+        let progress = ShellProgress.make(services: services, seeded: launch.seedsProgress)
+        #if DEBUG
+        if let level = launch.debugRuleSeenLevel, let rule = progress.level(level)?.intro {
+            progress.model.markRuleCardSeen(rule)
+        }
+        #endif
+        return progress
+    }
+
+    #if DEBUG
+    /// `-level N` (1...300), read only together with `-preview` (the throw-away save).
+    static var debugLevel: Int? {
+        guard hasDebugFlag("-preview"), let text = value("-level"), let level = Int(text), (1...300).contains(level) else { return nil }
+        return level
+    }
+
+    static func hasDebugFlag(_ name: String) -> Bool {
+        ProcessInfo.processInfo.arguments.contains(name)
+    }
+    #endif
 }

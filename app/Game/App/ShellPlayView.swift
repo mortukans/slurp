@@ -124,6 +124,17 @@ struct ShellPlayView: View {
                 }
 
                 panel
+
+                #if DEBUG
+                if DebugReadoutSwitch.isOn {
+                    // R01 review helper (`-uitest`): invisible, untouchable state readout for the UI tests.
+                    let global = proxy.frame(in: .global).origin
+                    let insets = layout.boardInsets()
+                    DebugReadout(stage: stage,
+                                 origin: CGPoint(x: global.x + insets.leading, y: global.y + insets.top),
+                                 overlay: debugOverlayName, isShowingAd: director.isShowingAd, mode: debugModeName)
+                }
+                #endif
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .onAppear { readBannerHeight(width: proxy.size.width) }
@@ -144,6 +155,31 @@ struct ShellPlayView: View {
             if phase == .background, overlay == .none, !isTutorial { overlay = .pause }
         }
     }
+
+    #if DEBUG
+    /// R01 review helper: the open panel and the mode, for DebugReadout.
+    private var debugOverlayName: String {
+        switch overlay {
+        case .none: return "none"
+        case .rule: return "rule"
+        case .pause: return "pause"
+        case .win: return "win"
+        case .fail: return "fail"
+        case .refill: return "refill"
+        case .midnightOver: return "midnightover"
+        case .waiting: return "waiting"
+        }
+    }
+
+    private var debugModeName: String {
+        switch mode {
+        case .tutorial(let step): return "tutorial:\(step)"
+        case .journey(let level): return "journey:\(level)"
+        case .daily: return "daily"
+        case .midnight: return "midnight:\(stage.bowl)"
+        }
+    }
+    #endif
 
     // MARK: Chrome
 

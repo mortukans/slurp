@@ -44,7 +44,7 @@ struct ShellRoot: View {
         _director = ObservedObject(wrappedValue: services.director)
         _consent = ObservedObject(wrappedValue: services.consent)
         // The autoclosure runs once for the life of the view, so the start helpers and the screenshot seed are given once.
-        _progress = StateObject(wrappedValue: ShellProgress.make(services: services, seeded: launch.seedsProgress))
+        _progress = StateObject(wrappedValue: ShellLaunch.makeProgress(services: services, launch: launch))
         _route = State(initialValue: launch.route)
         _sheet = State(initialValue: launch.sheet)
         _bowlsTab = State(initialValue: launch.bowlsTab)
