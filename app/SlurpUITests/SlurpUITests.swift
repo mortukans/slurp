@@ -910,7 +910,16 @@ final class BugTests: SlurpDriver {
         pause(2)
         step("CLIP-START B-007 (Screen shake off)")
         pause(1)
-        tapButton("Screen shake")
+        // Settings rows are switches, not buttons.
+        let shake = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'Screen shake'")).firstMatch
+        if shake.waitForExistence(timeout: 5) {
+            step("tap switch 'Screen shake' (value before: \(shake.value ?? "?"))")
+            shake.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            pause(1)
+            step("switch 'Screen shake' value after: \(shake.value ?? "?")")
+        } else {
+            step("switch 'Screen shake' NOT FOUND")
+        }
         pause(1.5)
         screenshot("B-007-settings")
         tapButton("Journey")
