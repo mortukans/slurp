@@ -379,6 +379,20 @@ preview)
   ;;
 
 extra)
+  # Burst of simctl screenshots while CaptureTests taps a noodle and bumps one (for "noodle halfway out" and "bonk").
+  mkdir -p "$OUT/logs/burst"
+  : > "$OUT/logs/uitest-captures-burst.txt"
+  xcodebuild test-without-building "${XU[@]}" -only-testing:SlurpUITests/CaptureTests/testHalfwayAndBonk \
+    -resultBundlePath "$OUT/xcres-tmp/burst.xcresult" 2>&1 | tee "$OUT/logs/uitest-captures-burst.txt" >/dev/null &
+  BP=$!
+  until grep -qF "launch preview -screen board -level 26" "$OUT/logs/uitest-captures-burst.txt" || ! kill -0 $BP 2>/dev/null; do sleep 0.2; done
+  n=0
+  while kill -0 $BP 2>/dev/null && ! grep -qF "tap button 'Hint'" "$OUT/logs/uitest-captures-burst.txt" && [ $n -lt 400 ]; do
+    n=$((n+1))
+    xcrun simctl io "$U390" screenshot "$OUT/logs/burst/burst-$(printf %03d $n)-$(now).png" >/dev/null 2>&1
+  done
+  wait $BP || true
+  stamp "burst done ($n frames)"
   xcodebuild test-without-building "${XU[@]}" -only-testing:SlurpTests 2>&1 | tee "$OUT/logs/tests.txt" >/dev/null
   stamp "unit tests done"
   xcrun simctl spawn "$U390" log stream --level debug --style compact --predicate 'subsystem == "lv.slurp.app"' > "$OUT/logs/ads-preview-stream.txt" 2>&1 &
