@@ -633,9 +633,9 @@ struct ShellPlayView: View {
 
     /// Gives the hearts back on the board once ProgressModel allowed (and, with coins, paid) the revive.
     private func revive(withCoins: Bool) -> Bool {
-        guard model.revive(withCoins: withCoins) != nil else { return false }
+        guard let hearts = model.revive(withCoins: withCoins) else { return false }
         overlay = .none
-        stage.revive()
+        stage.revive(hearts: hearts)
         Sound.play(.unlock)
         return true
     }

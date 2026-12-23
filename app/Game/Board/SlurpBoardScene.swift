@@ -849,8 +849,9 @@ final class SlurpBoardScene: SKScene {
 
     // MARK: Calls from the screen
 
-    func revive() {
-        state = SlurpEngine.revive(state)
+    /// - Parameter hearts: what ProgressModel.revive returned (remote config reviveHearts, B-023).
+    func revive(hearts: Int = 2) {
+        state = SlurpEngine.revive(state, hearts: hearts)
         failSent = false
         onHearts?(state.hearts)
         onUdo?("idle")

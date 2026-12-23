@@ -336,9 +336,9 @@ final class ShellBoardStage: ObservableObject {
     /// Noodles slurped in this Midnight Menu run, counting the bowl being played.
     var runScore: Int { progress?.midnightRun?.slurps ?? 0 }
 
-    func revive() {
+    func revive(hearts: Int) {
         isOver = false
-        scene?.revive()
+        scene?.revive(hearts: hearts)
     }
 
     func setPaused(_ paused: Bool) {
