@@ -473,8 +473,9 @@ extension SlurpBoardScene {
         node.childNode(withName: "shadow")?.run(.fadeOut(withDuration: 0.1))
         run(.sequence([.wait(forDuration: 0.26), .run { [weak self] in self?.onSound?("topping_pop") }]))
         if reduceMotion {
-            node.run(.sequence([.wait(forDuration: 0.24), .fadeOut(withDuration: 0.2), .removeFromParent(),
-                                .run { [weak self] in self?.onUdo?("chew") }]))
+            // Chew first: a node removed from the tree runs no more actions (B-021).
+            node.run(.sequence([.wait(forDuration: 0.24), .fadeOut(withDuration: 0.2),
+                                .run { [weak self] in self?.onUdo?("chew") }, .removeFromParent()]))
             return
         }
         node.run(.sequence([.wait(forDuration: 0.24), .customAction(withDuration: fly) { [weak self] n, elapsed in
@@ -485,7 +486,7 @@ extension SlurpBoardScene {
             let p = CGPoint(x: from.x + (goal.x - from.x) * e, y: from.y + (goal.y - from.y) * e - 1.2 * sin(u * .pi))
             n.position = self.scenePoint(p)
             n.zRotation = -u * 7
-        }, .removeFromParent(), .run { [weak self] in self?.onUdo?("chew") }]))
+        }, .run { [weak self] in self?.onUdo?("chew") }, .removeFromParent()]))
     }
 
     /// Shakes free, lifts, grows, fades; 10 steam puffs (lids() in play.js).
