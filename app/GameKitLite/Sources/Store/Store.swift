@@ -388,6 +388,8 @@ final class Store: ObservableObject {
             ))
         }
         apply(StoreEntitlements.resolve(owned, catalog: catalog, now: Date()))
+        // B-025: a trial used in this session (bought, or ended) must take "Try 7 days free" away at once.
+        if products[.passYearly] != nil { await refreshTrial() }
     }
 
     private func apply(_ new: StoreEntitlements) {
