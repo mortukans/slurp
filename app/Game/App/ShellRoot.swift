@@ -75,7 +75,17 @@ struct ShellRoot: View {
         .environmentObject(services.consent)
         .environmentObject(services.save)
         .task { await services.start() }
-        .onChange(of: scenePhase) { _, phase in services.scenePhaseChanged(to: phase) }
+        .task {
+            // Day rollover while the app stays open (ProgressModel.refreshDay, once a minute).
+            while !Task.isCancelled {
+                refreshDay()
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            services.scenePhaseChanged(to: phase)
+            if phase == .active { refreshDay() }
+        }
     }
 
     /// Every kit button: the button sound and a light haptic.
@@ -94,13 +104,7 @@ struct ShellRoot: View {
     private var screen: some View {
         switch route {
         case .splash:
-            SlurpSplashView(hat: progress.hatOrNil) {
-                if progress.tutorialDone {
-                    route = .map
-                } else {
-                    route = .play(ShellPlayRequest(mode: .tutorial(step: 1)))
-                }
-            }
+            SlurpSplashView(hat: progress.hatOrNil, onStart: leaveSplash)
         case .map:
             MapScreen(
                 state: progress.mapState,
@@ -113,7 +117,7 @@ struct ShellRoot: View {
                 onStars: { route = .tab(.kitchen) },
                 onTab: select
             )
-            .onAppear(perform: payPassGift)
+            .onAppear(perform: refreshDay)
         case .tab(let tab):
             tabPage(tab)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -146,8 +150,24 @@ struct ShellRoot: View {
         }
     }
 
-    private func payPassGift() {
-        let paid = progress.claimPassGift()
+    /// Tutorial on the first run; a board the player left in the middle (killed app) comes back; else the map.
+    private func leaveSplash() {
+        let model = progress.model
+        if let step = model.tutorialStep {
+            route = .play(ShellPlayRequest(mode: .tutorial(step: step)))
+        } else if let board = model.openBoard, let state = board.state, board.mode == .journey, board.level > 0 {
+            route = .play(ShellPlayRequest(mode: .journey(level: board.level), resume: state))
+        } else if let board = model.openBoard, let state = board.state, board.mode == .daily,
+                  board.dayKey == model.daily.dayKey, !model.isDailyDone {
+            route = .play(ShellPlayRequest(mode: .daily, resume: state))
+        } else {
+            route = .map
+        }
+    }
+
+    /// Launch, foreground, the map, and once a minute: a new day, and the pass holder's 50 coins.
+    private func refreshDay() {
+        let paid = progress.refreshDay()
         if paid > 0 { note = L("toast.coins", ["n": paid]) }
     }
 
@@ -166,8 +186,8 @@ struct ShellRoot: View {
                 paintings: progress.paintings,
                 rims: progress.rims,
                 hats: progress.hats,
-                onRim: { item in answer(progress.chooseRim(item), skin: .rim(id: item.id, name: item.name)) },
-                onHat: { item in answer(progress.chooseHat(item), skin: .hat(id: item.id)) },
+                onRim: { item in answer(progress.model.equip(.rim, id: item.id), skin: .rim(id: item.id, name: item.name)) },
+                onHat: { item in answer(progress.model.equip(.hat, id: item.id), skin: .hat(id: item.id)) },
                 onPass: { openPass(from: .tab(.album), place: "bowls") },
                 onCoins: { route = .tab(.shop) }
             )
@@ -211,7 +231,7 @@ struct ShellRoot: View {
             helpers: ShellProgress.Helper.allCases.map {
                 ShopHelperOffer(helper: $0.screenKind, owned: progress.owned($0), price: progress.price($0))
             },
-            freeCoins: SlurpRules.freeCoins,
+            freeCoins: progress.numbers.freeCoinsForAd,
             canWatchAd: director.offersRewarded,
             isBusy: offer.isBusy,
             onPass: { openPass(from: .tab(.shop), place: "shop") },
@@ -219,7 +239,7 @@ struct ShellRoot: View {
             onBuyCoins: { item in buy { await store.buy(id: item.id) } },
             onFreeCoins: { Task { await freeCoins() } },
             onBuyHelper: { kind in
-                if progress.buyHelper(ShellProgress.Helper(kind)) {
+                if progress.model.buyHelper(ShellProgress.Helper(kind)) {
                     services.audio.play(.unlock)
                     note = L("toast.bought")
                 } else {
@@ -251,7 +271,7 @@ struct ShellRoot: View {
     }
 
     private func putUpKitchenThing() {
-        if let coins = progress.putUpKitchenThing() {
+        if let coins = progress.model.placeKitchenItem() {
             services.audio.play(.unlock)
             note = L("toast.coins", ["n": coins])
         } else if progress.kitchenStarsMissing > 0 {
@@ -259,9 +279,9 @@ struct ShellRoot: View {
         }
     }
 
-    private func answer(_ answer: ShellProgress.SkinAnswer, skin: SkinTryScreen.Skin) {
+    private func answer(_ answer: ProgressEquipResult, skin: SkinTryScreen.Skin) {
         switch answer {
-        case .equipped:
+        case .equipped, .locked, .unknown:
             break
         case .bought:
             services.audio.play(.unlock)
@@ -269,8 +289,6 @@ struct ShellRoot: View {
             sheet = .skinTry(skin, missing: missing)
         case .needsPass:
             openPass(from: .tab(.album), place: "bowls")
-        case .nothing:
-            break
         }
     }
 
@@ -349,13 +367,13 @@ struct ShellRoot: View {
             note = outcome.message
             return
         }
-        services.economy.addCoins(SlurpRules.freeCoins, source: "free_coins")
+        let coins = progress.model.grantFreeCoinsForAd()
         services.audio.play(.coin)
-        note = L("toast.coins", ["n": SlurpRules.freeCoins])
+        note = L("toast.coins", ["n": coins])
     }
 
     private func takeGift(times: Int) {
-        if let text = progress.takeGift(times: times) {
+        if let text = progress.takeGift(twice: times == 2) {
             services.audio.play(.unlock)
             note = text
         }
@@ -378,13 +396,13 @@ struct ShellRoot: View {
             return
         }
         sheet = nil
-        var request = ShellPlayRequest(mode: .journey(level: progress.playLevel))
+        // ProgressModel wears it on the next journey level (beginPlay takes the pending trial).
         switch skin {
-        case .rim(let id, _): request.trialRim = id
-        case .hat(let id): request.trialHat = id
+        case .rim(let id, _): progress.model.startSkinTrial(.rim, id: id)
+        case .hat(let id): progress.model.startSkinTrial(.hat, id: id)
         }
         note = L("toast.trial")
-        route = .play(request)
+        route = .play(ShellPlayRequest(mode: .journey(level: progress.playLevel)))
     }
     // MARK: Pop-ups
 
@@ -394,11 +412,11 @@ struct ShellRoot: View {
         case .daily:
             DailyBowlScreen(
                 week: progress.dailyWeek,
-                streak: progress.streak,
-                bestStreak: progress.bestStreak,
-                isDoneToday: progress.isDailyDone,
-                minutesToNext: progress.minutesToNextDaily,
-                bowlImage: ShellRoot.dailyBowlImage,
+                streak: progress.model.dailyStreak,
+                bestStreak: progress.model.bestDailyStreak,
+                isDoneToday: progress.model.isDailyDone,
+                minutesToNext: progress.model.minutesToNextDaily,
+                bowlImage: progress.dailyBowlImage,
                 onPlay: {
                     self.sheet = nil
                     route = .play(ShellPlayRequest(mode: .daily))
@@ -407,17 +425,18 @@ struct ShellRoot: View {
             )
         case .midnight:
             MidnightMenuScreen(
-                bestRun: progress.midnightBest,
+                bestRun: progress.model.midnightBest,
                 onStart: {
                     self.sheet = nil
-                    route = .play(ShellPlayRequest(mode: .midnight(seed: ShellPlayView.newSeed())))
+                    progress.model.startMidnightRun()
+                    route = .play(ShellPlayRequest(mode: .midnight))
                 },
                 onClose: { self.sheet = nil }
             )
         case .gift:
             DailyGiftScreen(
-                dayIndex: progress.giftDayIndex,
-                canTake: progress.canTakeGift,
+                dayIndex: progress.model.giftDayIndex,
+                canTake: progress.model.isGiftReady,
                 onTakeTwice: { Task { await takeGiftTwice() } },
                 onTake: { takeGift(times: 1) },
                 onClose: { self.sheet = nil }
@@ -439,12 +458,5 @@ struct ShellRoot: View {
                 onClose: { self.sheet = nil }
             )
         }
-    }
-
-    /// The prototype picks the Daily Bowl's rim by the day of the month.
-    static var dailyBowlImage: String {
-        let day = Calendar.current.component(.day, from: Date())
-        let place = SlurpPlace(rawValue: day % 6 + 1) ?? .lanternRamen
-        return "bowl_\(place.rim)_full"
     }
 }

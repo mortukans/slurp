@@ -6,7 +6,7 @@ enum ShellPlayMode: Equatable {
     case tutorial(step: Int)
     case journey(level: Int)
     case daily
-    case midnight(seed: UInt32)
+    case midnight
 
     var analyticsName: String {
         switch self {
@@ -49,10 +49,9 @@ final class ShellBoardStage: ObservableObject {
     @Published private(set) var udo = "idle"
     @Published private(set) var message: String?
     @Published private(set) var failedToLoad = false
-    /// Midnight Menu: the bowl being played (1-based), bowls emptied and noodles slurped in this run.
+    /// Midnight Menu: the bowl being played (1-based) and bowls emptied in this run.
     @Published private(set) var bowl = 1
     @Published private(set) var emptied = 0
-    @Published private(set) var slurped = 0
 
     var onEvent: ((Event) -> Void)?
     var onMove: (() -> Void)?
@@ -69,6 +68,7 @@ final class ShellBoardStage: ObservableObject {
 
     let mode: ShellPlayMode
     private var audio: AudioManager?
+    private var progress: ProgressModel?
     private var haptics: Haptics?
     private var factory: BoardFactory?
     private var size = CGSize(width: 390, height: 520)
@@ -79,25 +79,26 @@ final class ShellBoardStage: ObservableObject {
         self.mode = mode
     }
 
-    func load(audio: AudioManager, haptics: Haptics, journey: (Int) -> SlurpLevel?) async {
+    /// Opens the board. `resume`: the engine state of a board the player left (killed app), journey and daily only.
+    func load(progress: ProgressModel, audio: AudioManager, haptics: Haptics, resume: SlurpState? = nil,
+              journey: (Int) -> SlurpLevel?) async {
         guard scene == nil, !failedToLoad else { return }
+        self.progress = progress
         self.audio = audio
         self.haptics = haptics
         do {
             switch mode {
             case .tutorial(let step):
                 guard let level = journey(step) else { throw LevelStoreError.empty("levels") }
-                try show(level, world: level.world, hearts: SlurpEngine.maxHearts)
+                try show(level, world: level.world, hearts: SlurpEngine.maxHearts, resume: resume)
             case .journey(let number):
                 guard let level = journey(number) else { throw LevelStoreError.empty("levels") }
-                try show(level, world: level.world, hearts: SlurpEngine.maxHearts)
+                try show(level, world: level.world, hearts: SlurpEngine.maxHearts, resume: resume)
             case .daily:
-                let today = Calendar.current.dateComponents([.year, .month, .day, .weekday], from: Date())
-                let level = try await boards().daily(year: today.year ?? 2027, month: today.month ?? 1, day: today.day ?? 1)
-                // Same place as the prototype: JavaScript's getDay() % 6 + 1, with Sunday = 0.
-                try show(level, world: ((today.weekday ?? 1) - 1) % 6 + 1, hearts: SlurpEngine.maxHearts)
+                let level = try await progress.dailyBoard(factory: boards())
+                try show(level, world: progress.daily.world, hearts: SlurpEngine.maxHearts, resume: resume)
             case .midnight:
-                try await nextMidnightBowl(hearts: SlurpEngine.maxHearts)
+                try await nextMidnightBowl()
             }
         } catch {
             failedToLoad = true
@@ -111,15 +112,19 @@ final class ShellBoardStage: ObservableObject {
         return new
     }
 
-    private func nextMidnightBowl(hearts: Int) async throws {
-        guard case .midnight(let seed) = mode else { return }
-        let level = try await boards().midnight(emptied: emptied, seed: seed)
-        bowl = emptied + 1
-        try show(level, world: emptied % 6 + 1, hearts: hearts)
+    /// The run's next board (ProgressModel keeps the seed, bowls emptied and the hearts that carry over).
+    private func nextMidnightBowl() async throws {
+        guard let progress = progress, let spec = progress.midnightBoardSpec,
+              let level = try await progress.midnightBoard(factory: boards()) else {
+            throw LevelStoreError.empty("midnight")
+        }
+        emptied = spec.emptied
+        bowl = spec.emptied + 1
+        try show(level, world: spec.world, hearts: progress.midnightRun?.hearts ?? SlurpEngine.maxHearts, resume: nil)
     }
 
-    private func show(_ level: SlurpLevel, world: Int, hearts: Int) throws {
-        let scene = SlurpBoardScene(level: level, world: world, look: try SlurpLook.load(), hearts: hearts)
+    private func show(_ level: SlurpLevel, world: Int, hearts: Int, resume: SlurpState?) throws {
+        let scene = SlurpBoardScene(level: level, world: world, look: try SlurpLook.load(), hearts: hearts, resume: resume)
         scene.size = size
         scene.bowlStyle = look.rim == "auto" ? nil : BowlStyle.named(look.rim)
         scene.showsGuide = look.showsGuide
@@ -129,7 +134,6 @@ final class ShellBoardStage: ObservableObject {
         self.hearts = hearts
         noodlesLeft = level.noodles.count
         udo = "idle"
-        let total = level.noodles.count
         scene.onSound = { [weak self] name in self?.playSound(name) }
         scene.onHaptic = { [weak self] buzz in self?.buzz(buzz) }
         scene.onHelperUsed = { [weak self] helper in
@@ -141,7 +145,15 @@ final class ShellBoardStage: ObservableObject {
         }
         scene.onHearts = { [weak self] value in self?.hearts = value }
         scene.onNoodlesLeft = { [weak self] value in self?.noodlesLeft = value }
-        scene.onMove = { [weak self] _ in self?.onMove?() }
+        scene.onMove = { [weak self, weak scene] _ in
+            // The board is saved after every tap, so a killed app comes back to it.
+            if let state = scene?.state { self?.progress?.saveBoard(state) }
+            self?.onMove?()
+        }
+        scene.onSlurp = { [weak self] count, _ in
+            guard let self = self, case .midnight = self.mode else { return }
+            self.progress?.midnightSlurped(count)
+        }
         scene.onUdo = { [weak self] name in self?.udo = name }
         scene.onMessage = { [weak self] kind, number in self?.say(kind, number) }
         scene.onFail = { [weak self] left in
@@ -155,12 +167,10 @@ final class ShellBoardStage: ObservableObject {
                 return
             }
             // Midnight Menu: no panel and never an ad between bowls; the next bowl comes with the hearts left.
-            self.slurped += total
-            self.emptied += 1
+            self.progress?.midnightBowlEmptied(heartsLeft: self.hearts)
             self.onEvent?(.bowlEmptied)
-            let hearts = self.hearts
             Task { [weak self] in
-                do { try await self?.nextMidnightBowl(hearts: hearts) } catch { self?.failedToLoad = true }
+                do { try await self?.nextMidnightBowl() } catch { self?.failedToLoad = true }
             }
         }
         self.scene = scene
@@ -176,10 +186,7 @@ final class ShellBoardStage: ObservableObject {
     }
 
     /// Noodles slurped in this Midnight Menu run, counting the bowl being played.
-    var runScore: Int {
-        guard let level = level else { return slurped }
-        return slurped + max(0, level.noodles.count - noodlesLeft)
-    }
+    var runScore: Int { progress?.midnightRun?.slurps ?? 0 }
 
     func revive() {
         scene?.revive()

@@ -10,10 +10,9 @@ struct ShellPlayRequest: Equatable, Identifiable {
 
     let id = UUID()
     var mode: ShellPlayMode
-    /// "Wear it for one level" (a rim id or a hat sprite).
-    var trialRim: String? = nil
-    var trialHat: String? = nil
     var preset: Preset = .none
+    /// The engine state of a board the player left (killed app): ProgressModel.openBoard.
+    var resume: SlurpState? = nil
 }
 
 /// Where the play screen sends the player.
@@ -36,7 +35,7 @@ struct ShellPlayView: View {
         case win(WinInfo)
         case fail(left: Int)
         case refill(ShellProgress.Helper)
-        case midnightOver(ShellProgress.MidnightResult)
+        case midnightOver(ProgressMidnightResult)
         /// Between the end of a board and its panel (the ad may be playing).
         case waiting
     }
@@ -50,6 +49,7 @@ struct ShellPlayView: View {
         var paintingProgress: Int?
         var newPlace: String?
         var next: ShellPlayExit.Kind
+        var canDouble = true
     }
 
     @EnvironmentObject private var services: GameServices
@@ -61,7 +61,6 @@ struct ShellPlayView: View {
     @ObservedObject private var progress: ShellProgress
     @StateObject private var stage: ShellBoardStage
     @State private var overlay: Overlay = .none
-    @State private var usedRevive = false
     @State private var didDouble = false
     @State private var isBusy = false
     @State private var chopsticksOn = false
@@ -86,10 +85,9 @@ struct ShellPlayView: View {
         overlay != .none || director.isShowingAd || scenePhase != .active
     }
 
-    private var hat: String? {
-        if let trial = request.trialHat { return trial == "none" ? nil : trial }
-        return progress.hatOrNil
-    }
+    /// ProgressModel.hatInPlay: the worn hat, or the one-level trial.
+    private var hat: String? { progress.hatOrNil }
+    private var model: ProgressModel { progress.model }
 
     var body: some View {
         GeometryReader { proxy in
@@ -145,7 +143,8 @@ struct ShellPlayView: View {
     private func chrome(layout: PlayLayout, width: CGFloat) -> some View {
         if case .tutorial(let step) = mode {
             TutorialOverlay(step: step, noodlesLeft: stage.noodlesLeft, udoPose: stage.udo, hat: hat) {
-                progress.skipTutorial()
+                model.abandonBoard()
+                model.skipTutorial()
                 onExit(.map)
             }
         } else {
@@ -194,7 +193,7 @@ struct ShellPlayView: View {
             EmptyView()
         case .rule(let rule):
             RuleCardScreen(rule: rule, place: stage.place) {
-                progress.markRuleSeen(rule)
+                model.markRuleCardSeen(rule)
                 overlay = .none
             }
         case .pause:
@@ -203,7 +202,7 @@ struct ShellPlayView: View {
                 music: setting(\.music),
                 haptics: setting(\.haptics),
                 onResume: { overlay = .none },
-                onRestart: { onExit(.play(ShellPlayRequest(mode: restartMode, trialRim: request.trialRim, trialHat: request.trialHat))) },
+                onRestart: restart,
                 onMap: leaveFromPause
             )
         case .win(let info):
@@ -215,15 +214,15 @@ struct ShellPlayView: View {
                 paintingProgress: info.paintingProgress,
                 coins: info.coins,
                 newPlace: info.newPlace,
-                canDouble: info.coins > 0 && !didDouble && !isTutorial && director.offersRewarded,
-                onDouble: { Task { await doubleCoins(info.coins) } },
+                canDouble: info.canDouble && !didDouble && director.offersRewarded,
+                onDouble: { Task { await doubleCoins() } },
                 onNext: { onExit(info.next.exit) }
             )
         case .fail(let left):
             FailScreen(
                 noodlesLeft: left,
-                canRevive: canRevive,
-                reviveCoins: SlurpRules.reviveCoins,
+                canRevive: model.canRevive,
+                reviveCoins: model.numbers.reviveCoins,
                 onReviveAd: { Task { await reviveByAd() } },
                 onReviveCoins: reviveByCoins,
                 onMap: { Task { await giveUp(retry: false) } },
@@ -236,7 +235,7 @@ struct ShellPlayView: View {
                 canWatchAd: director.offersRewarded,
                 onWatchAd: { Task { await refillByAd(helper) } },
                 onBuy: {
-                    if progress.buyHelper(helper) {
+                    if model.buyHelper(helper) {
                         services.audio.play(.unlock)
                         overlay = .none
                     } else {
@@ -247,13 +246,16 @@ struct ShellPlayView: View {
             )
         case .midnightOver(let result):
             MidnightOverScreen(
-                slurped: result.slurped,
-                bowlsEmptied: result.bowls,
+                slurped: result.slurps,
+                bowlsEmptied: result.bowlsEmptied,
                 bestRun: result.best,
                 isNewBest: result.isNewBest,
                 coins: result.coins,
                 onMap: { onExit(.map) },
-                onPlayAgain: { onExit(.play(ShellPlayRequest(mode: .midnight(seed: ShellPlayView.newSeed())))) }
+                onPlayAgain: {
+                    model.startMidnightRun()
+                    onExit(.play(ShellPlayRequest(mode: .midnight)))
+                }
             )
         }
     }
@@ -269,22 +271,28 @@ struct ShellPlayView: View {
         )
     }
 
-    static func newSeed() -> UInt32 { UInt32.random(in: 1...UInt32.max) }
-
-    private var restartMode: ShellPlayMode {
-        if case .midnight = mode { return .midnight(seed: ShellPlayView.newSeed()) }
-        return mode
+    /// Start again from pause: a fresh board (Midnight Menu: a new run, keeping the best, paying nothing).
+    private func restart() {
+        if case .midnight = mode {
+            model.restartMidnightRun()
+        }
+        onExit(.play(ShellPlayRequest(mode: mode)))
     }
 
     /// Leaving pause never shows an ad.
     private func leaveFromPause() {
         switch mode {
         case .midnight:
-            let result = progress.finishMidnightRun(slurped: stage.runScore, bowls: stage.emptied)
-            overlay = .midnightOver(result)
+            if let result = model.endMidnightRun() {
+                overlay = .midnightOver(result)
+            } else {
+                onExit(.map)
+            }
         case .daily:
+            model.abandonBoard()
             onExit(.daily)
         case .tutorial, .journey:
+            model.abandonBoard()
             onExit(.map)
         }
     }
@@ -298,26 +306,43 @@ struct ShellPlayView: View {
         stage.onEvent = { event in
             Task { await handle(event) }
         }
+        stage.onHelperUsed = { helper in helperUsed(helper) }
         director.notePlay()
         services.haptics.prepare()
         services.analytics.log(.levelStarted(mode: mode.analyticsName, level: mode.journeyLevel ?? 0))
-        if case .tutorial(let step) = mode {
-            services.analytics.log(.tutorialStep(step))
+
+        // Opens the board for saving (and takes a pending one-level skin trial). A resumed board is open already.
+        if request.resume == nil {
+            switch mode {
+            case .tutorial(let step): model.beginPlay(.journey, level: step)
+            case .journey(let level): model.beginPlay(.journey, level: level)
+            case .daily: model.beginPlay(.daily, level: 0, dayKey: model.daily.dayKey)
+            case .midnight: if model.midnightRun == nil { model.startMidnightRun() }
+            }
         }
-        stage.onHelperUsed = { helper in helperUsed(helper) }
+
+        let world: Int
+        switch mode {
+        case .tutorial(let step): world = progress.level(step)?.world ?? 1
+        case .journey(let level): world = progress.level(level)?.world ?? SlurpPlace(level: level).rawValue
+        case .daily: world = model.daily.world
+        case .midnight: world = model.midnightBoardSpec?.world ?? 1
+        }
         let settings = progress.settingsValues
         stage.look = ShellBoardStage.Look(
-            rim: request.trialRim ?? progress.progress.rim,
+            rim: model.rimId(forWorld: world),
             showsGuide: settings.guideLine,
             // Screen shake off is the game's own Reduce Motion (SlurpSettingsValues.screenShake).
             reduceMotion: reduceMotion || !settings.screenShake
         )
-        await stage.load(audio: services.audio, haptics: services.haptics, journey: { progress.level($0) })
+        await stage.load(progress: model, audio: services.audio, haptics: services.haptics, resume: request.resume,
+                         journey: { progress.level($0) })
 
         switch request.preset {
         case .none:
-            if case .journey = mode, let intro = stage.level?.intro, progress.needsRuleCard(intro) {
-                overlay = .rule(intro)
+            if case .journey(let level) = mode, request.resume == nil,
+               let card = model.ruleCard(forLevel: level, intro: stage.level?.intro) {
+                overlay = .rule(card)
             }
         case .pause:
             overlay = .pause
@@ -328,13 +353,20 @@ struct ShellPlayView: View {
         case .fail:
             overlay = .fail(left: max(1, stage.noodlesLeft))
         case .midnightOver:
-            // Screenshot only: the run of SCREENS.md (`'endless-over'`, 87 noodles, 6 bowls).
-            overlay = .midnightOver(ShellProgress.MidnightResult(
-                slurped: 87, bowls: 6, best: 87, isNewBest: true, coins: SlurpRules.coinsForMidnight(bowls: 6, noodles: 87)))
+            // Screenshot only: the run of SCREENS.md (`'endless-over'`, 87 noodles, 6 bowls); nothing is paid.
+            let numbers = model.numbers
+            overlay = .midnightOver(ProgressMidnightResult(
+                slurps: 87, bowlsEmptied: 6,
+                coins: min(numbers.midnightEndMaxCoins, numbers.midnightEndCoinsPerBowl * 6 + 87 / numbers.midnightEndNoodlesPerCoin),
+                coinsDuringRun: 30, best: 87, isNewBest: true))
         case .win:
+            // Screenshot only: a first three-star win of this level; nothing is paid.
             if case .journey(let level) = mode {
-                overlay = .win(winInfo(level: level, stars: 3, coins: SlurpRules.coinsForWin(
-                    stars: 3, isFirstWin: true, isHard: progress.isHard(level), isDaily: false), isFirst: true))
+                let numbers = model.numbers
+                overlay = .win(WinInfo(
+                    stars: 3, title: nil, coins: numbers.winCoins + 3 * numbers.coinsPerStar,
+                    painting: progress.painting(level), rim: model.rimId(forWorld: world),
+                    paintingProgress: (level - 1) % numbers.levelsPerPainting + 1, newPlace: nil, next: .level(level + 1)))
             }
         }
     }
@@ -365,8 +397,9 @@ struct ShellPlayView: View {
         stage.setChopsticks(on)
     }
 
+    /// The board says the helper really did something: count it down now.
     private func helperUsed(_ helper: ShellProgress.Helper) {
-        progress.useHelper(helper, level: mode.journeyLevel ?? 0)
+        _ = model.useHelper(helper, level: mode.journeyLevel ?? 0)
         if helper == .sticks { setChopsticks(false) }
     }
 
@@ -380,7 +413,7 @@ struct ShellPlayView: View {
             note = outcome.message
             return
         }
-        progress.grantHelper(helper)
+        model.grantHelperForAd(helper)
         services.audio.play(.unlock)
         overlay = .none
     }
@@ -390,7 +423,7 @@ struct ShellPlayView: View {
     private func handle(_ event: ShellBoardStage.Event) async {
         switch event {
         case .bowlEmptied:
-            progress.midnightBowlEmptied()
+            // ProgressModel.midnightBowlEmptied (5 coins) was called by the stage.
             services.audio.play(.coin)
         case .won(let stars):
             await won(stars: stars)
@@ -409,63 +442,49 @@ struct ShellPlayView: View {
 
         switch mode {
         case .tutorial(let step):
-            progress.finishTutorialStep(step)
-            if step < 3 {
-                onExit(.play(ShellPlayRequest(mode: .tutorial(step: step + 1))))
+            let win = model.recordJourneyWin(level: step, stars: stars, hard: false)
+            if !win.showsWinPanel, let next = win.nextTutorialStep {
+                onExit(.play(ShellPlayRequest(mode: .tutorial(step: next))))
                 return
             }
             // Levels 1-3 never show a forced ad, also not after the tutorial.
-            overlay = .win(WinInfo(
-                stars: 3, title: L("onb.done"), coins: SlurpRules.tutorialCoins, painting: progress.painting(3),
-                rim: progress.rim(for: .lanternRamen), paintingProgress: nil, newPlace: nil, next: .map))
+            overlay = .win(winInfo(win, title: L("onb.done"), next: .map, canDouble: false))
         case .journey(let level):
-            let result = progress.recordJourneyWin(level: level, stars: stars)
+            let win = model.recordJourneyWin(level: level, stars: stars, hard: progress.isHard(level))
             let sawAd = await director.levelWon(level: level)
             await services.askConsentIfDue(currentLevel: level)
-            overlay = .win(winInfo(level: level, stars: stars, coins: result.coins, isFirst: result.isFirst))
-            askForReviewIfRight(level: level, stars: stars, sawAd: sawAd)
+            overlay = .win(winInfo(win, title: nil, next: win.nextLevel.map { .level($0) } ?? .map, canDouble: win.coins > 0))
+            askForReviewIfRight(level: level, stars: win.stars, sawAd: sawAd)
         case .daily:
-            let coins = progress.recordDailyWin(stars: stars)
+            let win = model.recordDailyWin(stars: stars, hard: stage.level?.hard ?? false)
             await director.levelWon(level: nil)
             await services.askConsentIfDue(currentLevel: nil)
-            overlay = .win(WinInfo(
-                stars: stars, title: nil, coins: coins, painting: stage.level?.picture ?? 0,
-                rim: progress.rim(for: stage.place, trial: request.trialRim), paintingProgress: nil, newPlace: nil, next: .daily))
+            overlay = .win(winInfo(win, title: nil, next: .daily, canDouble: win.coins > 0))
         case .midnight:
             break
         }
     }
 
-    private func winInfo(level: Int, stars: Int, coins: Int, isFirst: Bool) -> WinInfo {
-        let place = SlurpPlace(level: level)
-        let endsPlace = level % SlurpPlace.levelsPerPlace == 0 && level < SlurpPlace.levelCount
-        let newPlace = isFirst && endsPlace ? SlurpPlace(level: level + 1).name : nil
-        let goesOn = isFirst && !endsPlace && level < SlurpPlace.levelCount
+    private func winInfo(_ win: ProgressWin, title: String?, next: ShellPlayExit.Kind, canDouble: Bool) -> WinInfo {
+        let isJourney = win.mode == .journey && !isTutorial
         return WinInfo(
-            stars: stars,
-            title: nil,
-            coins: coins,
-            painting: progress.painting(level),
-            rim: progress.rim(for: place, trial: request.trialRim),
-            paintingProgress: (level - 1) % 10 + 1,
-            newPlace: newPlace,
-            next: goesOn ? .level(level + 1) : .map
+            stars: win.stars,
+            title: title,
+            coins: win.coins,
+            painting: isJourney ? win.paintingIndex : (stage.level?.picture ?? win.paintingIndex),
+            rim: model.rimId(forWorld: stage.place.rawValue),
+            paintingProgress: isJourney && win.paintingProgress > 0 ? win.paintingProgress : nil,
+            newPlace: win.newWorld.flatMap { SlurpPlace(rawValue: $0)?.name },
+            next: next,
+            canDouble: canDouble
         )
-    }
-
-    private var canRevive: Bool {
-        guard !usedRevive else { return false }
-        if case .midnight = mode {
-            return director.canOfferEndlessContinue(usedThisRun: 0)
-        }
-        return true
     }
 
     private func lost(left: Int) async {
         services.audio.play(.fail)
         services.haptics.mistake()
         setChopsticks(false)
-        if case .midnight = mode, !canRevive {
+        if case .midnight = mode, !model.canRevive {
             await endMidnightRun()
             return
         }
@@ -478,12 +497,13 @@ struct ShellPlayView: View {
         return .revive
     }
 
-    private func revive() {
-        usedRevive = true
+    /// Gives the hearts back on the board once ProgressModel allowed (and, with coins, paid) the revive.
+    private func revive(withCoins: Bool) -> Bool {
+        guard model.revive(withCoins: withCoins) != nil else { return false }
         overlay = .none
         stage.revive()
         services.audio.play(.unlock)
-        services.analytics.log(.levelRevived(mode: mode.analyticsName, level: mode.journeyLevel ?? 0))
+        return true
     }
 
     private func reviveByAd() async {
@@ -492,7 +512,7 @@ struct ShellPlayView: View {
         defer { isBusy = false }
         let outcome = await services.watchRewarded(revivePlacement)
         if outcome == .earned {
-            revive()
+            _ = revive(withCoins: false)
         } else {
             note = outcome.message
         }
@@ -500,9 +520,7 @@ struct ShellPlayView: View {
 
     private func reviveByCoins() {
         guard !isBusy else { return }
-        if progress.payRevive() {
-            revive()
-        } else {
+        if !revive(withCoins: true) {
             note = L("shop.poor")
         }
     }
@@ -518,11 +536,12 @@ struct ShellPlayView: View {
         }
         let seconds = max(0, Int(Date().timeIntervalSince(startedAt)))
         services.analytics.log(.levelFailed(mode: mode.analyticsName, level: mode.journeyLevel ?? 0, seconds: seconds))
+        model.abandonBoard()
         overlay = .waiting
         await director.failLeft(level: mode.journeyLevel)
         await services.askConsentIfDue(currentLevel: nil)
         if retry {
-            onExit(.play(ShellPlayRequest(mode: mode, trialRim: request.trialRim, trialHat: request.trialHat)))
+            onExit(.play(ShellPlayRequest(mode: mode)))
         } else if case .daily = mode {
             onExit(.daily)
         } else {
@@ -532,14 +551,17 @@ struct ShellPlayView: View {
 
     /// One interstitial (if the pacer allows) before the "Kitchen closed" panel.
     private func endMidnightRun() async {
-        let result = progress.finishMidnightRun(slurped: stage.runScore, bowls: stage.emptied)
+        guard let result = model.endMidnightRun() else {
+            onExit(.map)
+            return
+        }
         overlay = .waiting
         await director.endlessRunEnded()
         await services.askConsentIfDue(currentLevel: nil)
         overlay = .midnightOver(result)
     }
 
-    private func doubleCoins(_ amount: Int) async {
+    private func doubleCoins() async {
         guard !isBusy, !didDouble else { return }
         isBusy = true
         defer { isBusy = false }
@@ -549,9 +571,9 @@ struct ShellPlayView: View {
             return
         }
         didDouble = true
-        services.economy.addCoins(amount, source: "double_coins")
+        let paid = model.doubleLastWin()
         services.audio.play(.coin)
-        note = L("toast.coins", ["n": amount])
+        if paid > 0 { note = L("toast.coins", ["n": paid]) }
     }
 
     private func askForReviewIfRight(level: Int, stars: Int, sawAd: Bool) {

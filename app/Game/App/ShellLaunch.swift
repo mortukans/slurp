@@ -54,7 +54,7 @@ struct ShellLaunch {
             route = .map
             sheet = .midnight
         case "midnightover":
-            route = play(.midnight(seed: 77), .midnightOver)
+            route = play(.midnight, .midnightOver)
         case "gift":
             route = .map
             sheet = .gift
