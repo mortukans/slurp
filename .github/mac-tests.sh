@@ -1,6 +1,6 @@
 #!/bin/bash
 # R01 review capture on the owner's Mac mini (same steps as .github/workflows/review-capture.yml).
-# The part to run is the first word of .github/mac-part.txt: smoke | screens | live | preview | extra
+# The part to run is the first word of .github/mac-part.txt: smoke | screens | live | preview | sizes | extra
 # Each part writes BUILD-INFO.txt. Only simulators this script creates are touched (by ID), and they are deleted at the end.
 set -uo pipefail
 cd "$(dirname "$0")/../app"
@@ -77,6 +77,13 @@ shot() { # udid dir name args...
   xcrun simctl launch "$u" "$BUNDLE" "$@" >/dev/null
   sleep 8
   xcrun simctl io "$u" screenshot "$OUT/screens/$dir/$name.png" >/dev/null 2>&1
+  # A freshly booted simulator can take longer than 8 s to draw the first frame: a near-empty PNG is retaken.
+  local tries=0
+  while [ "$(wc -c < "$OUT/screens/$dir/$name.png" 2>/dev/null || echo 0)" -lt 150000 ] && [ $tries -lt 3 ]; do
+    tries=$((tries+1)); sleep 10
+    xcrun simctl io "$u" screenshot "$OUT/screens/$dir/$name.png" >/dev/null 2>&1
+    echo "$dir/$name.png retaken after $((tries*10)) s more (first capture was nearly empty)" >> "$OUT/logs/screens-launch-args.txt"
+  done
   echo "$dir/$name.png <- $*" >> "$OUT/logs/screens-launch-args.txt"
 }
 shots() { # udid dir < list
@@ -376,6 +383,30 @@ preview)
   fresh_install
   record B-008 SlurpUITests/BugTests/testB008FirstRewardedTap
   finish_recordings "PREVIEW recordings (mock ads) and B-008 (live, new install)"
+  ;;
+
+sizes)
+  for pair in "375:iPhone-SE-3rd-generation iPhone-SE--2nd-generation- iPhone-8" "440:iPhone-16-Pro-Max iPhone-17-Pro-Max"; do
+    dir=${pair%%:*}; types=${pair#*:}
+    U=$(mksim "R01-$dir" $types) || continue
+    CREATED+=("$U")
+    boot "$U"
+    xcrun simctl launch "$U" "$BUNDLE" -preview -screen map >/dev/null; sleep 25   # warm-up launch on the new simulator
+    shots "$U" "$dir" <<'EOF'
+01_splash|-preview -screen splash
+03_map|-preview -screen map
+level-001|-preview -screen play -level 1
+level-140|-preview -screen play -level 140
+level-300|-preview -screen play -level 300
+10_win|-preview -screen win
+11_fail|-preview -screen fail
+18_shop|-preview -screen shop
+19_pass|-preview -screen pass
+20_settings|-preview -screen settings
+EOF
+    xcrun simctl shutdown "$U" >/dev/null 2>&1 || true
+    stamp "$dir screens done"
+  done
   ;;
 
 extra)
