@@ -79,6 +79,8 @@ final class ShellBoardStage: ObservableObject {
     private var haptics: Haptics?
     private var factory: BoardFactory?
     private var size = CGSize(width: 390, height: 520)
+    /// The board view reported its real size (`layout`).
+    private var hasLayout = false
     private var mouthLift: CGFloat = 44
     private var messageTask: Task<Void, Never>?
     private var coachTask: Task<Void, Never>?
@@ -99,6 +101,11 @@ final class ShellBoardStage: ObservableObject {
     func load(progress: ProgressModel, audio: AudioManager, haptics: Haptics, resume: SlurpState? = nil,
               journey: (Int) -> SlurpLevel?) async {
         guard scene == nil, !failedToLoad else { return }
+        // C01-24: wait (at most about 1 s) for the board view's real size, so the scene is built once at that size
+        // and not first at the 390 x 520 guess (measured on the simulator: two builds, 100-300 ms each).
+        for _ in 0..<60 where !hasLayout {
+            try? await Task.sleep(nanoseconds: 16_000_000)
+        }
         self.progress = progress
         self.audio = audio
         self.haptics = haptics
@@ -301,6 +308,7 @@ final class ShellBoardStage: ObservableObject {
     func layout(in new: CGSize, mouthLift: CGFloat) {
         guard new.width > 0, new.height > 0 else { return }
         size = new
+        hasLayout = true
         self.mouthLift = mouthLift
         scene?.mouth = CGPoint(x: new.width / 2, y: new.height + mouthLift)
         refreshCoach()
