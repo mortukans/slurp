@@ -194,6 +194,7 @@ final class ShellBoardStage: ObservableObject {
             if state.status != .play { self.boardEnded(state) }
         }
         scene.onTouch = { [weak self] in self?.wakeUdo() }
+        scene.onView = { [weak self] in self?.followCoach() }
         scene.onSlurp = { [weak self] count, _ in
             guard let self = self, case .midnight = self.mode else { return }
             self.progress?.midnightSlurped(count)
@@ -312,6 +313,17 @@ final class ShellBoardStage: ObservableObject {
         self.mouthLift = mouthLift
         scene?.mouth = CGPoint(x: new.width / 2, y: new.height + mouthLift)
         refreshCoach()
+    }
+
+    /// B-036: a pinch or a pan moved the board. coachPointInView already maps through the zoom; the hand follows at once
+    /// and hides while its noodle is outside the board.
+    private func followCoach() {
+        guard case .tutorial = mode, let scene = scene, let view = scene.view else { return }
+        if let point = scene.coachPointInView(), view.bounds.contains(point) {
+            coachPoint = point
+        } else {
+            coachPoint = nil
+        }
     }
 
     /// Tutorial: point the hand at the next noodle to tap. The scene needs a moment to be shown and rebuilt at its

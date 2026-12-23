@@ -152,6 +152,8 @@ final class SlurpBoardScene: SKScene {
     var onMessage: ((String, Int) -> Void)?
     /// A finger came down on the board while it is played.
     var onTouch: (() -> Void)?
+    /// Pinch or pan moved the board (the tutorial hand follows its noodle).
+    var onView: (() -> Void)?
 
     /// Where Udo's mouth is, in scene points (it may be above the scene). The screen sets it after layout.
     var mouth = CGPoint(x: 195, y: 700)

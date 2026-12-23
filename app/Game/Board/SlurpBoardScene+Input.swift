@@ -141,6 +141,7 @@ extension SlurpBoardScene {
     }
 
     func clampView() {
+        defer { onView?() }
         if zoom < 1.02 {
             zoom = 1
             board.setScale(1)
