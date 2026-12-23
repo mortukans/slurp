@@ -53,7 +53,7 @@ cat "$OUT/BUILD-INFO.txt"
 xcodegen generate || exit 1
 XC=(-project Slurp.xcodeproj -scheme SlurpReview -configuration Debug -destination "id=$SIMULATOR_ID"
     -derivedDataPath "$DERIVED_DATA" -clonedSourcePackagesDirPath "$PACKAGES_DIR" CODE_SIGNING_ALLOWED=NO)
-xcodebuild build-for-testing "${XC[@]}" 2>&1 | tee "$OUT/logs/build.txt"
+xcodebuild clean build-for-testing "${XC[@]}" 2>&1 | tee "$OUT/logs/build.txt"
 grep -qF "** TEST BUILD SUCCEEDED **" "$OUT/logs/build.txt" || { stamp "BUILD FAILED"; exit 1; }
 { echo "warnings (unique): $(grep -E 'warning:' "$OUT/logs/build.txt" | sort -u | wc -l)"; grep -E "warning:" "$OUT/logs/build.txt" | sort -u; } > "$OUT/logs/build-summary.txt"
 APP="$DERIVED_DATA/Build/Products/Debug-iphonesimulator/Slurp.app"
