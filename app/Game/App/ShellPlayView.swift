@@ -66,6 +66,8 @@ struct ShellPlayView: View {
     @State private var chopsticksOn = false
     @State private var note: String?
     @State private var startedAt = Date()
+    /// The reserved banner strip, read once when the screen opens (AdDirector: keep it for the whole level).
+    @State private var bannerHeight: CGFloat?
 
     private let request: ShellPlayRequest
     private let isPreview: Bool
@@ -91,14 +93,22 @@ struct ShellPlayView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = PlayLayout(screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
+            let layout = PlayLayout(screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom,
+                                    bannerHeight: bannerHeight)
+            let udoSize = UdoFit.size(layout, hat: hat)
             ZStack {
-                PlayBackdrop(place: stage.place)
-
-                ShellBoardView(stage: stage, isPaused: isBoardPaused, mouthLift: layout.udo * 0.32)
+                ShellBoardView(stage: stage, isPaused: isBoardPaused, mouthLift: UdoFit.mouthLift(size: udoSize))
                     .padding(layout.boardInsets())
 
                 chrome(layout: layout, width: proxy.size.width)
+
+                if isTutorial, overlay == .none, let point = stage.coachPoint {
+                    // Udo's hand on the noodle to tap (02_tutorial); the board gives the face in its own view points.
+                    CoachHand()
+                        .position(x: point.x + layout.boardInsets().leading, y: point.y + layout.boardInsets().top)
+                        .transition(.opacity)
+                        .animation(.easeInOut(duration: 0.25), value: point)
+                }
 
                 if let message = stage.message {
                     Text(message)
@@ -115,7 +125,10 @@ struct ShellPlayView: View {
 
                 panel
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .onAppear { readBannerHeight(width: proxy.size.width) }
         }
+        .background { PlayBackdrop(place: stage.place) }
         .toast($note)
         .task { await begin() }
         .onChange(of: overlay) { _, new in
@@ -133,6 +146,13 @@ struct ShellPlayView: View {
     }
 
     // MARK: Chrome
+
+    /// Live: AdDirector's strip (0 with the pass or Remove Ads; the adaptive banner's height otherwise, from level 1).
+    /// `-preview` keeps the design's 50 pt (tokens sizes.banner) for the grey stand-in.
+    private func readBannerHeight(width: CGFloat) {
+        guard bannerHeight == nil, !isPreview, width > 0 else { return }
+        bannerHeight = director.reservedBannerHeight(width: width)
+    }
 
     private var isTutorial: Bool {
         if case .tutorial = mode { return true }
@@ -181,6 +201,7 @@ struct ShellPlayView: View {
                 },
                 onHelper: useHelper,
                 onCancelChopsticks: { setChopsticks(false) },
+                bannerHeight: bannerHeight,
                 banner: {
                     if isPreview {
                         // `-preview` has mock ads with no picture: show the prototype's grey "Ad banner" where one would be.
@@ -201,10 +222,12 @@ struct ShellPlayView: View {
         case .none, .waiting:
             EmptyView()
         case .rule(let rule):
-            RuleCardScreen(rule: rule, place: stage.place) {
+            RuleCardScreen(rule: rule, onGotIt: {
                 model.markRuleCardSeen(rule)
                 overlay = .none
-            }
+            }, demo: {
+                RuleDemoBoard(rule: rule, world: stage.place.rawValue)
+            })
         case .pause:
             PauseScreen(
                 sound: setting(\.sound),
@@ -618,9 +641,4 @@ extension ShellPlayExit {
             }
         }
     }
-}
-
-/// Texts the design has no key for yet; the lead may move them to strings.en.json.
-enum ShellText {
-    static let pricesNotLoaded = "Prices could not be loaded."
 }

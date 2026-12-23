@@ -35,10 +35,10 @@ enum PurchaseOutcome: Equatable {
     /// One line for a toast. Nil means say nothing (a cancel is not a failure, QA E6).
     var message: String? {
         switch self {
-        case .success: return "Thank you!"
-        case .pending: return "Waiting for approval. It arrives by itself when it is approved."
+        case .success: return L("toast.bought")
+        case .pending: return L("store.pending")
         case .cancelled: return nil
-        case .failed: return "The purchase did not go through. Nothing was charged."
+        case .failed: return L("store.failed")
         }
     }
 }
@@ -51,8 +51,8 @@ enum RestoreOutcome: Equatable {
 
     var message: String {
         switch self {
-        case .restored: return "Purchases restored"
-        case .nothingFound: return "No earlier purchases found for this Apple Account. Coins are not restored."
+        case .restored: return L("toast.restored")
+        case .nothingFound: return L("store.nothing")
         }
     }
 }
@@ -144,10 +144,12 @@ final class Store: ObservableObject {
                 await self.handle(result)
             }
         }
+        // Prices load on their own: without an App Store answer (offline, simulator without a StoreKit file) the
+        // entitlement steps can take long, and the shop must not wait for them to show "Try again".
+        Task { [weak self] in await self?.loadProducts() }
         Task { [weak self] in
             await self?.finishOpenTransactions()
             await self?.refreshEntitlements()
-            await self?.loadProducts()
         }
     }
 
@@ -196,24 +198,46 @@ final class Store: ObservableObject {
 
     // MARK: Products
 
+    /// Seconds without an answer after which the screens show "Prices could not be loaded" and Try again.
+    /// A late answer still fills the prices in (the failure line then goes away by itself).
+    static let loadTimeout: UInt64 = 4
+
+    /// Every call starts a fresh request (Try again must work even while an old one hangs); only the newest one
+    /// decides the loading and failure flags, but any request that brings prices fills them in.
+    private var loadGeneration = 0
+
     func loadProducts() async {
-        guard !isLoadingProducts else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
         isLoadingProducts = true
-        defer { isLoadingProducts = false }
+        didFailToLoad = false
+        let ids = catalog.allProductIDs
+        // StoreKit may not answer for a long time (no network, no StoreKit configuration): stop showing "…"
+        // after the timeout, but keep the request running so the prices still appear if they come.
+        let timeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Store.loadTimeout * 1_000_000_000)
+            guard !Task.isCancelled, let self = self, generation == self.loadGeneration, self.products.isEmpty else { return }
+            self.didFailToLoad = true
+        }
+        defer { timeout.cancel() }
+        var result: [ProductKind: Product] = [:]
         do {
-            let loaded = try await Product.products(for: catalog.allProductIDs)
-            var result: [ProductKind: Product] = [:]
-            for product in loaded {
+            for product in try await Product.products(for: ids) {
                 if let kind = catalog.kind(for: product.id) {
                     result[kind] = product
                 }
             }
-            products = result
-            didFailToLoad = result.isEmpty
-            await refreshTrial()
         } catch {
+            result = [:]
+        }
+        if !result.isEmpty {
+            products = result
+            didFailToLoad = false
+        } else if generation == loadGeneration {
             didFailToLoad = products.isEmpty
         }
+        if generation == loadGeneration { isLoadingProducts = false }
+        if !result.isEmpty { await refreshTrial() }
     }
 
     private func refreshTrial() async {

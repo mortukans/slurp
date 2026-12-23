@@ -28,14 +28,6 @@ struct SlurpSplashView: View {
             let heroWidth: CGFloat = small ? 270 : (height < 900 ? 312 : 340)
             let logoWidth = min(size.width - 34, small ? 300 : 372)
             ZStack(alignment: .top) {
-                Image("bg_splash_1_lantern-ramen")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.width + safe.leading + safe.trailing, height: height)
-                    .clipped()
-                    .offset(y: -safe.top)
-                    .accessibilityHidden(true)
-
                 Image("logo")
                     .resizable()
                     .scaledToFit()
@@ -63,6 +55,19 @@ struct SlurpSplashView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(width: size.width, height: size.height)
+        }
+        .background {
+            // Full screen, safe areas included. As a background it cannot make the page taller than the phone
+            // (inside the ZStack the taller picture pushed "Tap to start" off the bottom).
+            Color.clear
+                .overlay {
+                    Image("bg_splash_1_lantern-ramen")
+                        .resizable()
+                        .scaledToFill()
+                }
+                .clipped()
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
         }
         .background(SlurpPalette.night.ignoresSafeArea())
         .contentShape(Rectangle())

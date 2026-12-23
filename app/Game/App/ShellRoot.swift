@@ -255,7 +255,7 @@ struct ShellRoot: View {
     /// Offline or no products: one line and Try again (the screens have no slot for it, so the shell lays it on top).
     private var pricesFailedCard: some View {
         HStack(spacing: 12) {
-            Text(ShellText.pricesNotLoaded)
+            Text(L("shop.prices.failed"))
                 .font(SlurpFont.heavy(15))
                 .foregroundStyle(SlurpPalette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -49,6 +49,8 @@ final class ShellBoardStage: ObservableObject {
     @Published private(set) var udo = "idle"
     @Published private(set) var message: String?
     @Published private(set) var failedToLoad = false
+    /// Tutorial only: where Udo's hand points (the face of the noodle to tap), in the board view's points.
+    @Published private(set) var coachPoint: CGPoint?
     /// Midnight Menu: the bowl being played (1-based) and bowls emptied in this run.
     @Published private(set) var bowl = 1
     @Published private(set) var emptied = 0
@@ -74,6 +76,7 @@ final class ShellBoardStage: ObservableObject {
     private var size = CGSize(width: 390, height: 520)
     private var mouthLift: CGFloat = 44
     private var messageTask: Task<Void, Never>?
+    private var coachTask: Task<Void, Never>?
 
     init(mode: ShellPlayMode) {
         self.mode = mode
@@ -144,7 +147,10 @@ final class ShellBoardStage: ObservableObject {
             }
         }
         scene.onHearts = { [weak self] value in self?.hearts = value }
-        scene.onNoodlesLeft = { [weak self] value in self?.noodlesLeft = value }
+        scene.onNoodlesLeft = { [weak self] value in
+            self?.noodlesLeft = value
+            self?.refreshCoach()
+        }
         scene.onMove = { [weak self, weak scene] _ in
             // The board is saved after every tap, so a killed app comes back to it.
             if let state = scene?.state { self?.progress?.saveBoard(state) }
@@ -183,6 +189,26 @@ final class ShellBoardStage: ObservableObject {
         size = new
         self.mouthLift = mouthLift
         scene?.mouth = CGPoint(x: new.width / 2, y: new.height + mouthLift)
+        refreshCoach()
+    }
+
+    /// Tutorial: point the hand at the next noodle to tap. The scene needs a moment to be shown and rebuilt at its
+    /// new size, so this asks a few times.
+    private func refreshCoach() {
+        guard case .tutorial = mode else { return }
+        coachTask?.cancel()
+        coachTask = Task { [weak self] in
+            for _ in 0..<12 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, let self = self else { return }
+                if let point = self.scene?.coachPointInView() {
+                    self.coachPoint = point
+                    return
+                }
+                if self.scene?.state.status != .play { break }
+            }
+            self?.coachPoint = nil
+        }
     }
 
     /// Noodles slurped in this Midnight Menu run, counting the bowl being played.
@@ -261,7 +287,7 @@ struct ShellBoardView: View {
                     .onChange(of: proxy.size) { _, size in stage.layout(in: size, mouthLift: mouthLift) }
                     .onChange(of: ObjectIdentifier(scene)) { _, _ in stage.layout(in: proxy.size, mouthLift: mouthLift) }
             } else if stage.failedToLoad {
-                PanelText("This bowl could not be opened.")
+                PanelText(L("play.loadfail"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView()

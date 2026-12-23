@@ -65,7 +65,7 @@ struct KitchenScreen: View {
                         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white, lineWidth: 4))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(L("kitchen.title"))
-                        .accessibilityValue("\(placedCount) / \(things.count)")
+                        .accessibilityValue(scrL("kitchen.count", ["n": placedCount, "m": things.count]))
                     nextCard
                 }
                 .padding(.horizontal, 14)
