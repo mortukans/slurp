@@ -244,6 +244,7 @@ struct ShellPlayView: View {
                 }(),
                 udoPose: stage.udo,
                 hat: hat,
+                place: stage.place,
                 chopsticksMode: chopsticksOn,
                 onPause: {
                     guard overlay == .none, !stage.isOver else { return }

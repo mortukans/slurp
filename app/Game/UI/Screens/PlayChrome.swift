@@ -145,6 +145,7 @@ struct PlayChrome<Banner: View>: View {
     private let helpers: PlayHelperState
     private let udoPose: String?
     private let hat: String?
+    private let place: SlurpPlace?
     private let coach: Int?
     private let chopsticksMode: Bool
     private let onPause: () -> Void
@@ -159,6 +160,7 @@ struct PlayChrome<Banner: View>: View {
     ///   - hud: level, hearts, noodles left, mode.
     ///   - helpers: counts for Hint, Chopsticks, Peek.
     ///   - udoPose: draw Udo in the HUD band ("idle", "open", "chew", ...); nil when the board draws him.
+    ///   - place: draws the place's two things on the counter beside Udo (B-031); nil draws none.
     ///   - coachStep: 1 to 3 shows the tutorial coach card; nil none.
     ///   - chopsticksMode: shows the "Tap any noodle to lift it out" bar with Cancel.
     ///   - bannerHeight: the reserved strip (AdDirector.reservedBannerHeight, read once per level); nil = tokens sizes.banner.
@@ -168,6 +170,7 @@ struct PlayChrome<Banner: View>: View {
         helpers: PlayHelperState,
         udoPose: String? = nil,
         hat: String? = "hat_toque",
+        place: SlurpPlace? = nil,
         coachStep: Int? = nil,
         chopsticksMode: Bool = false,
         onPause: @escaping () -> Void,
@@ -182,6 +185,7 @@ struct PlayChrome<Banner: View>: View {
         self.helpers = helpers
         self.udoPose = udoPose
         self.hat = hat
+        self.place = place
         self.coach = coachStep
         self.chopsticksMode = chopsticksMode
         self.onPause = onPause
@@ -214,6 +218,12 @@ struct PlayChrome<Banner: View>: View {
     /// the band (and with it the whole chrome) taller than the screen.
     private func top(_ layout: PlayLayout) -> some View {
         Color.clear
+            .overlay {
+                // play.js paintBg: not on small phones (G.small), where the band is too low.
+                if let place = place, !layout.isSmall {
+                    CounterProps(place: place)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let pose = udoPose {
                     udo(pose, layout: layout)
@@ -477,6 +487,41 @@ struct CoachCard: View {
         .padding(.bottom, 15)
         .background(CreamPlate(radius: 26, edge: 4, lip: 6, top: SlurpPalette.panelTop, bottom: SlurpPalette.panelBottom, shadowRadius: 11, shadowY: 14, shadowOpacity: 0.4))
         .padding(.bottom, 6)
+    }
+}
+
+/// The two things standing on the counter left and right of Udo (scenes.js SIDE, play.js paintBg): 64 pt high at 19% and
+/// 81% of the width, their middle 27 pt above the band's bottom edge, each on a soft shadow. Behind Udo and the HUD.
+struct CounterProps: View {
+    let place: SlurpPlace
+
+    private static let side: [[String]] = [
+        ["soy", "stool"], ["oil", "herbs"], ["steamer", "herbs"], ["coconut", "parasol"], ["radio", "planet"], ["candles", "teapot"]
+    ]
+    private static let height: CGFloat = 64
+
+    var body: some View {
+        let names = Self.side[min(max(place.rawValue, 1), Self.side.count) - 1]
+        GeometryReader { geo in
+            ForEach(0..<2, id: \.self) { k in
+                let x = geo.size.width * (k == 0 ? 0.19 : 0.81)
+                Ellipse()
+                    .fill(EllipticalGradient(stops: [
+                        .init(color: Color(red: 20 / 255, green: 4 / 255, blue: 16 / 255, opacity: 0.55), location: 0),
+                        .init(color: Color(red: 20 / 255, green: 4 / 255, blue: 16 / 255, opacity: 0.275), location: 0.6),
+                        .init(color: Color(red: 20 / 255, green: 4 / 255, blue: 16 / 255, opacity: 0), location: 1)
+                    ]))
+                    .frame(width: Self.height * 0.84, height: 12)
+                    .position(x: x, y: geo.size.height - 3)
+                Image(names[k])
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: Self.height)
+                    .position(x: x, y: geo.size.height - Self.height * 0.42)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
