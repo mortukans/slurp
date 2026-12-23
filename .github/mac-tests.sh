@@ -1,6 +1,6 @@
 #!/bin/bash
 # R01 review capture on the owner's Mac mini (same steps as .github/workflows/review-capture.yml).
-# The part to run is the first word of .github/mac-part.txt: smoke | screens | record | extra
+# The part to run is the first word of .github/mac-part.txt: smoke | screens | live | preview | extra
 # Each part writes BUILD-INFO.txt. Only simulators this script creates are touched (by ID), and they are deleted at the end.
 set -uo pipefail
 cd "$(dirname "$0")/../app"
@@ -198,6 +198,34 @@ crashes() {
   [ $found = 0 ] && echo "NONE: no Slurp crash report in ~/Library/Logs/DiagnosticReports during part $PART ($(date -u))." > "$OUT/logs/crashes/NONE.txt"
 }
 
+logstart() {
+  xcrun simctl spawn "$U390" log stream --level debug --style compact \
+    --predicate 'process == "Slurp" OR subsystem == "lv.slurp.app"' > "$OUT/logs/console-stream-full.txt" 2>&1 &
+  LOGPID=$!
+}
+finish_recordings() { # title of the session for ads-log.txt
+  kill $LOGPID 2>/dev/null || true
+  export_shots
+  videos
+  {
+    echo "# AdDirector decisions (DEBUG log line [ADS], AdDirector.debugLog). Simulator, Debug build, see BUILD-INFO.txt."
+    echo "## $1"
+    grep -h "\[ADS\]" "$OUT/logs/console-stream-full.txt" || echo "(no lines)"
+    echo
+    echo "## analytics lines about ads"
+    grep -hE "ad_shown|ad_skipped|ad_not_ready|rewarded" "$OUT/logs/console-stream-full.txt" | grep -v "\[ADS\]" | head -400 || true
+  } > "$OUT/logs/ads-log-$PART.txt"
+  grep -E "^[0-9-]+ [0-9:.]+ +(E|F) |[Ww]arning|[Ee]rror|[Ff]ail" "$OUT/logs/console-stream-full.txt" > "$OUT/logs/console-$PART.txt" || true
+  gzip -9 "$OUT/logs/console-stream-full.txt"
+  mv "$OUT/logs/console-stream-full.txt.gz" "$OUT/logs/console-stream-full-$PART.txt.gz"
+  stamp "post-processing done"
+}
+fresh_install() {
+  xcrun simctl terminate "$U390" "$BUNDLE" >/dev/null 2>&1 || true
+  xcrun simctl uninstall "$U390" "$BUNDLE" || true
+  xcrun simctl privacy "$U390" reset all "$BUNDLE" >/dev/null 2>&1 || true
+}
+
 case "$PART" in
 smoke)
   shot "$U390" 390 03_map -preview -screen map
@@ -317,13 +345,9 @@ EOF
   done
   ;;
 
-record)
-  xcrun simctl spawn "$U390" log stream --level debug --style compact \
-    --predicate 'process == "Slurp" OR subsystem == "lv.slurp.app"' > "$OUT/logs/console-stream-full.txt" 2>&1 &
-  LOGPID=$!
-  xcrun simctl terminate "$U390" "$BUNDLE" >/dev/null 2>&1 || true
-  xcrun simctl uninstall "$U390" "$BUNDLE" || true
-  xcrun simctl privacy "$U390" reset all "$BUNDLE" >/dev/null 2>&1 || true
+live)
+  logstart
+  fresh_install
   # Live save (no -preview), AdMob test ads.
   record 01-first-start SlurpUITests/RecordTests/test01FirstStart
   record 02-ads-levels-4-to-8 SlurpUITests/RecordTests/test02LiveAdsRun end-02
@@ -333,6 +357,11 @@ record)
   record B-003 SlurpUITests/BugTests/testB003ReviveThenKill
   record B-004 SlurpUITests/BugTests/testB004MidnightKill
   stamp "live recordings done"
+  finish_recordings "LIVE session: AdMob test ads, real save, fresh install. Tutorial levels 1-3 (the tutorial makes no AdDirector call), levels 4-20 in a row, then level 2 again; later lines: 08-stress and bug clips B-001/B-003/B-004"
+  ;;
+
+preview)
+  logstart
   # -preview (mock ads, throw-away save).
   record B-002 SlurpUITests/BugTests/testB002PauseDuringWinDrain
   record B-005 SlurpUITests/BugTests/testB005UdoPose
@@ -344,24 +373,9 @@ record)
   record 06-modes SlurpUITests/RecordTests/test06Modes
   record 07-all-menus SlurpUITests/RecordTests/test07AllMenus
   stamp "preview recordings done"
-  xcrun simctl terminate "$U390" "$BUNDLE" >/dev/null 2>&1 || true
-  xcrun simctl uninstall "$U390" "$BUNDLE" || true
-  xcrun simctl privacy "$U390" reset all "$BUNDLE" >/dev/null 2>&1 || true
+  fresh_install
   record B-008 SlurpUITests/BugTests/testB008FirstRewardedTap
-  kill $LOGPID 2>/dev/null || true
-  export_shots
-  videos
-  {
-    echo "# AdDirector decisions (DEBUG log line [ADS], AdDirector.debugLog). Simulator, Debug build, see BUILD-INFO.txt."
-    echo "## LIVE session: AdMob test ads, real save. Tutorial levels 1-3 (the tutorial makes no AdDirector call), levels 4-20 in a row, then level 2 again; later lines: 08-stress and bug clips"
-    grep -h "\[ADS\]" "$OUT/logs/console-stream-full.txt" || echo "(no lines)"
-    echo
-    echo "## LIVE analytics lines about ads"
-    grep -hE "ad_shown|ad_skipped|ad_not_ready|rewarded" "$OUT/logs/console-stream-full.txt" | grep -v "\[ADS\]" | head -400 || true
-  } > "$OUT/logs/ads-log.txt"
-  grep -E "^[0-9-]+ [0-9:.]+ +(E|F) |[Ww]arning|[Ee]rror|[Ff]ail" "$OUT/logs/console-stream-full.txt" > "$OUT/logs/console.txt" || true
-  gzip -9 "$OUT/logs/console-stream-full.txt"
-  stamp "record post-processing done"
+  finish_recordings "PREVIEW recordings (mock ads) and B-008 (live, new install)"
   ;;
 
 extra)
