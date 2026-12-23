@@ -214,7 +214,10 @@ final class SlurpBoardModel: ObservableObject {
         noodlesLeft = level.noodles.count
         udo = "idle"
         let total = level.noodles.count
-        scene.onSound = { [weak self] name in self?.audio?.play(SoundName(name)) }
+        // Sound only: the scene sends its haptics through onHaptic.
+        scene.onSound = { name in
+            if let event = SoundEvent(rawValue: name) { Sound.play(event, haptic: false) }
+        }
         scene.onHearts = { [weak self] value in self?.hearts = value }
         scene.onNoodlesLeft = { [weak self] value in self?.noodlesLeft = value }
         scene.onMove = { [weak self] _ in self?.session.reportMove() }

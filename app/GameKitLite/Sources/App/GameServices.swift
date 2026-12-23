@@ -71,16 +71,10 @@ final class GameServices: ObservableObject {
             }
         }
 
-        store.onCoinPurchase = { kind, transactionID in
-            let rules = config.values.economy
-            let amount: Int
-            switch kind {
-            case .coinsSmall: amount = rules.coinPackSmall
-            case .coinsMedium: amount = rules.coinPackMedium
-            case .coinsLarge: amount = rules.coinPackLarge
-            case .passMonthly, .passYearly, .removeAds: return true
-            }
-            return economy.grantPurchasedCoins(amount, transactionID: transactionID)
+        // Coin packs: paid once per transaction ID, true only when the coins are on disk (Economy.grantPurchasedCoins).
+        // ADAPTER: when app/Game/Progress lands, call its grantPurchasedCoins(amount, transactionID:) here instead.
+        store.onCoinsPurchased = { amount, transactionID in
+            economy.grantPurchasedCoins(amount, transactionID: transactionID)
         }
 
         // Stop loading forced ads as soon as the pass or Remove Ads is active, and start again if a pass ends.

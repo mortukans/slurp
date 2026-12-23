@@ -167,19 +167,48 @@ struct WinScreen: View {
     }
 
     private func start() {
+        let stagger = Double(SlurpTokens.number("timing.starStampStagger", 220)) / 1000
+        playSounds(stagger: stagger)
         if reduceMotion {
             stamped = 3
             shownCoins = coins
             return
         }
         withAnimation(.linear(duration: 22).repeatForever(autoreverses: false)) { spin = true }
-        let stagger = Double(SlurpTokens.number("timing.starStampStagger", 220)) / 1000
         for index in 0..<3 {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.55).delay(0.25 + Double(index) * stagger)) {
                 stamped = index + 1
             }
         }
         withAnimation(.easeOut(duration: 0.55).delay(0.4)) { shownCoins = coins }
+    }
+
+    /// star1/2/3 at each star stamp (0.25 s, then every stagger), a coin per coin landing (60 ms apart),
+    /// unlock when a new place opened. Sounds play with Reduce Motion as well.
+    private func playSounds(stagger: Double) {
+        let stars = self.stars
+        let coinTicks = coins > 0 ? min(8, max(1, coins / 10)) : 0
+        let opensPlace = newPlace != nil
+        Task { @MainActor in
+            var clock = 0.0
+            func wait(until time: Double) async {
+                if time > clock { try? await Task.sleep(nanoseconds: UInt64((time - clock) * 1_000_000_000)) }
+                clock = max(clock, time)
+            }
+            let stamps: [SoundEvent] = [.star1, .star2, .star3]
+            for index in 0..<stars {
+                await wait(until: 0.25 + Double(index) * stagger)
+                Sound.play(stamps[index])
+            }
+            for tick in 0..<coinTicks {
+                await wait(until: max(0.4, 0.25 + Double(stars) * stagger) + Double(tick) * 0.06)
+                Sound.play(.coin, haptic: tick == 0)
+            }
+            if opensPlace {
+                await wait(until: clock + 0.3)
+                Sound.play(.unlock)
+            }
+        }
     }
 }
 
