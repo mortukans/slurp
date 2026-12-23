@@ -106,6 +106,9 @@ struct GlossyStyle: ButtonStyle {
     var wide = false
     var minHeight: CGFloat?
     var fontSize: CGFloat?
+    /// Side padding of the label; nil = the size's own (prototype .btn padding 0 22px).
+    var padding: CGFloat?
+    var lines = 2
 
     func makeBody(configuration: Configuration) -> some View {
         GlossyFace(color: color, radius: size.radius, isPressed: configuration.isPressed) {
@@ -113,10 +116,10 @@ struct GlossyStyle: ButtonStyle {
                 .font(SlurpFont.display(fontSize ?? size.fontSize))
                 .foregroundStyle(Color.white)
                 .slurpTextLip(color.lip)
-                .lineLimit(2)
+                .lineLimit(lines)
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.7)
-                .padding(.horizontal, size.horizontalPadding)
+                .padding(.horizontal, padding ?? size.horizontalPadding)
                 .frame(maxWidth: wide ? .infinity : nil, minHeight: minHeight ?? size.height)
                 .contentShape(Rectangle())
         }
@@ -137,6 +140,9 @@ struct GlossyButton: View {
     private let wide: Bool
     private let minHeight: CGFloat?
     private let fontSize: CGFloat?
+    private let padding: CGFloat?
+    private let iconSide: CGFloat?
+    private let lines: Int
     private let accessibility: String?
     private let action: () -> Void
 
@@ -151,6 +157,9 @@ struct GlossyButton: View {
         wide: Bool = true,
         minHeight: CGFloat? = nil,
         fontSize: CGFloat? = nil,
+        padding: CGFloat? = nil,
+        iconSide: CGFloat? = nil,
+        lines: Int = 2,
         accessibilityLabel: String? = nil,
         action: @escaping () -> Void
     ) {
@@ -162,6 +171,9 @@ struct GlossyButton: View {
         self.wide = wide
         self.minHeight = minHeight
         self.fontSize = fontSize
+        self.padding = padding
+        self.iconSide = iconSide
+        self.lines = lines
         self.accessibility = accessibilityLabel
         self.action = action
     }
@@ -187,11 +199,13 @@ struct GlossyButton: View {
                 }
             }
         }
-        .buttonStyle(GlossyStyle(color: isEnabled ? color : .grey, size: size, wide: wide, minHeight: minHeight, fontSize: fontSize))
+        .buttonStyle(GlossyStyle(color: isEnabled ? color : .grey, size: size, wide: wide, minHeight: minHeight, fontSize: fontSize,
+                                 padding: padding, lines: lines))
         .accessibilityLabel(accessibility ?? subtitle.map { "\(title), \($0)" } ?? title)
     }
 
     private var iconSize: CGFloat {
+        if let side = iconSide { return side }
         switch size {
         case .small: return 20
         case .regular: return 26

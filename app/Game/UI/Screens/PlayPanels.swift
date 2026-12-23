@@ -381,9 +381,12 @@ struct PauseScreen: View {
                     .padding(.bottom, 18)
                     VStack(spacing: 14) {
                         GlossyButton(L("pause.resume"), icon: SlurpIcon.play, minHeight: 58, action: onResume)
+                        // One line each, as 23_pause: app.js gives these two font 17, padding 0 8px and 20 px icons.
                         HStack(spacing: 10) {
-                            GlossyButton(L("pause.restart"), color: .amber, icon: SlurpIcon.restart, fontSize: 17, action: onRestart)
-                            GlossyButton(L("pause.home"), color: .plum, icon: SlurpIcon.home, fontSize: 17, action: onMap)
+                            GlossyButton(L("pause.restart"), color: .amber, icon: SlurpIcon.restart, fontSize: 17, padding: 8,
+                                         iconSide: 20, lines: 1, action: onRestart)
+                            GlossyButton(L("pause.home"), color: .plum, icon: SlurpIcon.home, fontSize: 17, padding: 8,
+                                         iconSide: 20, lines: 1, action: onMap)
                         }
                     }
                 }
