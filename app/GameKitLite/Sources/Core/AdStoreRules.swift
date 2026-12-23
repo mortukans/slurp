@@ -100,6 +100,17 @@ struct StoreEntitlements: Equatable, Codable {
         }
         return result
     }
+
+    /// The first moment a counted subscription runs out (B-026): Store checks the entitlements again then, so a pass that
+    /// ends during a long session stops its perks and brings the ads back without waiting for the next foreground.
+    static func nextExpiry(_ owned: [Owned], catalog: ProductCatalog, now: Date) -> Date? {
+        return owned.filter { item in
+            item.revokedAt == nil && !item.isUpgraded && catalog.kind(for: item.productID) != nil
+        }
+        .compactMap { $0.expiresAt }
+        .filter { $0 > now }
+        .min()
+    }
 }
 
 /// Remembers which coin transactions were already paid out, so a transaction StoreKit sends twice

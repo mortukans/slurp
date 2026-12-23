@@ -111,6 +111,8 @@ final class Store: ObservableObject {
     let catalog: ProductCatalog
     private let analytics: AnalyticsLogging
     private var updatesTask: Task<Void, Never>?
+    /// Wakes up when the current subscription period ends and checks the entitlements again (B-026).
+    private var expiryTask: Task<Void, Never>?
     private var deliveryLog: CoinDeliveryLog
 
     private static let passKey = "cached_is_pass"
@@ -388,8 +390,22 @@ final class Store: ObservableObject {
             ))
         }
         apply(StoreEntitlements.resolve(owned, catalog: catalog, now: Date()))
+        scheduleExpiryCheck(at: StoreEntitlements.nextExpiry(owned, catalog: catalog, now: Date()))
         // B-025: a trial used in this session (bought, or ended) must take "Try 7 days free" away at once.
         if products[.passYearly] != nil { await refreshTrial() }
+    }
+
+    private func scheduleExpiryCheck(at date: Date?) {
+        expiryTask?.cancel()
+        expiryTask = nil
+        guard let date = date else { return }
+        // A few seconds after the end, so StoreKit already reports the renewal or the expiry.
+        let seconds = min(max(1, date.timeIntervalSinceNow + 5), 40 * 86_400)
+        expiryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.refreshEntitlements()
+        }
     }
 
     private func apply(_ new: StoreEntitlements) {

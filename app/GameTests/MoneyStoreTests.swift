@@ -50,6 +50,21 @@ final class MoneyStoreTests: XCTestCase {
         XCTAssertFalse(result.isAdFree)
     }
 
+    // B-026: the store checks again when the pass runs out, not only on the next foreground.
+    func testNextExpiryIsTheFirstCountedEnd() {
+        let items = [
+            StoreEntitlements.Owned(productID: "lv.slurp.pass.monthly", expiresAt: now.addingTimeInterval(-1)),
+            StoreEntitlements.Owned(productID: "lv.slurp.pass.yearly", revokedAt: now, expiresAt: now.addingTimeInterval(50)),
+            StoreEntitlements.Owned(productID: "com.someone.pass.yearly", expiresAt: now.addingTimeInterval(60)),
+            StoreEntitlements.Owned(productID: "lv.slurp.pass.monthly", expiresAt: now.addingTimeInterval(3_600)),
+            StoreEntitlements.Owned(productID: "lv.slurp.pass.yearly", expiresAt: now.addingTimeInterval(86_400)),
+            StoreEntitlements.Owned(productID: "lv.slurp.removeads.forever")
+        ]
+        XCTAssertEqual(StoreEntitlements.nextExpiry(items, catalog: catalog, now: now), now.addingTimeInterval(3_600))
+        XCTAssertNil(StoreEntitlements.nextExpiry([StoreEntitlements.Owned(productID: "lv.slurp.removeads.forever")],
+                                                  catalog: catalog, now: now), "Remove Ads never runs out")
+    }
+
     // QA E5: Remove Ads: no forced ads, but no free hints or daily coins.
     func testRemoveAdsIsAdFreeWithoutPassPerks() {
         let owned = [StoreEntitlements.Owned(productID: "lv.slurp.removeads.forever")]
