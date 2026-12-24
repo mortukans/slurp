@@ -437,6 +437,63 @@ level-300|-preview -screen play -level 300
 EOF2
   ;;
 
+profile)
+  # Lag on full boards: Time Profiler on the simulator while PerfTests plays level 300 and 140 (taps), plus the
+  # DEBUG fps readout. Simulator CPU, not a phone: use it for WHERE the time goes, not how much.
+  for lv in 300 140; do
+    : > "$OUT/logs/uitest-perf-$lv.txt"
+    xcodebuild test-without-building "${XU[@]}" -only-testing:SlurpUITests/PerfTests/testPerfLevel$lv \
+      -resultBundlePath "$OUT/xcres-tmp/perf$lv.xcresult" > "$OUT/logs/uitest-perf-$lv.txt" 2>&1 &
+    XP=$!
+    PID=""
+    for i in $(seq 1 120); do
+      grep -q "level=$lv t=0" "$OUT/logs/uitest-perf-$lv.txt" 2>/dev/null && PID=$(pgrep -n -f "/Slurp.app/Slurp" 2>/dev/null || true)
+      [ -n "$PID" ] && [ "$PID" != "-" ] && break
+      sleep 1
+    done
+    echo "level $lv pid $PID" >> "$OUT/logs/profile.txt"
+    if [ -n "$PID" ] && [ "$PID" != "-" ]; then
+      xcrun xctrace record --template "Time Profiler" --attach "$PID" --time-limit 18s --output "$RAW/p$lv.trace" >> "$OUT/logs/profile.txt" 2>&1 || true
+      xcrun xctrace export --input "$RAW/p$lv.trace" --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' > "$RAW/p$lv.xml" 2>> "$OUT/logs/profile.txt" || true
+      python3 - "$RAW/p$lv.xml" "$lv" >> "$OUT/logs/profile.txt" <<'PY'
+import sys, re, collections
+import xml.etree.ElementTree as ET
+path, lv = sys.argv[1], sys.argv[2]
+try:
+    root = ET.parse(path).getroot()
+except Exception as e:
+    print("parse failed", e); sys.exit()
+ids = {}
+for el in root.iter():
+    if el.get("id") and el.get("name"):
+        ids[el.get("id")] = el.get("name")
+self_count = collections.Counter(); incl = collections.Counter(); total = 0
+for row in root.iter("row"):
+    bt = row.find("backtrace")
+    if bt is None: continue
+    names = []
+    for fr in bt.iter("frame"):
+        n = fr.get("name") or ids.get(fr.get("ref"), "?")
+        names.append(n)
+    if not names: continue
+    total += 1
+    self_count[names[0]] += 1
+    for n in set(names): incl[n] += 1
+print(f"== level {lv}: {total} samples")
+print("-- top self")
+for n, c in self_count.most_common(25): print(f"{100*c/total:5.1f}% {n[:150]}")
+print("-- top inclusive (Slurp code)")
+for n, c in incl.most_common(400):
+    if any(k in n for k in ("Slurp", "Noodle", "Bowl", "Shell", "Play", "Udo", "Coach", "Debug")):
+        print(f"{100*c/total:5.1f}% {n[:150]}")
+PY
+    fi
+    wait $XP || true
+    grep -h "\[PERF\]" "$OUT/logs/uitest-perf-$lv.txt" >> "$OUT/logs/profile.txt" || true
+  done
+  cat "$OUT/logs/profile.txt"
+  ;;
+
 smoke)
   shot "$U390" 390 03_map -preview -screen map
   xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/smoke.mp4" > /dev/null 2>&1 &
