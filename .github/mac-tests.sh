@@ -423,6 +423,19 @@ liveads2)
   finish_recordings "LIVE fresh install: tutorial 1-3, consent after level 3, levels 4-20 with AdMob test ads, then level 2 again"
   ;;
 
+check)
+  # Quick look at the last fixes: button text outline (B-013), skin-try bowl (B-035), map, launch at level 300.
+  shots "$U390" 390 <<'EOF2'
+10_win|-preview -screen win
+11_fail|-preview -screen fail
+24_gift|-preview -screen gift
+19_pass|-preview -screen pass
+popup-skintry|-preview -screen skintry
+03_map|-preview -screen map
+level-300|-preview -screen play -level 300
+EOF2
+  ;;
+
 smoke)
   shot "$U390" 390 03_map -preview -screen map
   xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/smoke.mp4" > /dev/null 2>&1 &
