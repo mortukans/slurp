@@ -482,6 +482,14 @@ PY
   ;;
 
 
+stress)
+  # Lag on full bowls: board frame rate and longest frame on level 300, idle and under fast taps.
+  xcodebuild test-without-building "${XU[@]}" -only-testing:SlurpUITests/PerfTests/testPerfStress300 2>&1 | tee "$OUT/logs/uitest-stress.txt" >/dev/null
+  { echo "# Level 300, iOS SIMULATOR on a shared Mac mini. sfps = board frames per second, worst = longest frame (ms)."
+    grep -h "\[PERF\] stress300" "$OUT/logs/uitest-stress.txt" | sed -E 's/nx=[^;]*;bk=[^;]*;//' ; } > "$OUT/logs/stress.txt"
+  cat "$OUT/logs/stress.txt"
+  ;;
+
 smoke)
   shot "$U390" 390 03_map -preview -screen map
   xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/smoke.mp4" > /dev/null 2>&1 &

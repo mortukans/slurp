@@ -216,6 +216,15 @@ final class SlurpBoardScene: SKScene {
     var tableNode: SKSpriteNode?
     var bowlNode: BowlNode?
     var bowlKey = ""
+    #if DEBUG
+    /// Board frames rendered in the last second and the longest frame in it (ms), for the test readout.
+    var debugRenderFPS = 0
+    var debugWorstFrameMs = 0.0
+    private var debugFrames = 0
+    private var debugWindowStart: TimeInterval = 0
+    private var debugLastFrame: TimeInterval = 0
+    private var debugWorst = 0.0
+    #endif
     let bowlLayer = SKNode()
     let shadowLayer = SKNode()
     let glowLayer = SKNode()
@@ -321,6 +330,22 @@ final class SlurpBoardScene: SKScene {
         startRipples()
         playIntro()
     }
+
+    #if DEBUG
+    override func update(_ currentTime: TimeInterval) {
+        super.update(currentTime)
+        if debugLastFrame > 0 { debugWorst = max(debugWorst, (currentTime - debugLastFrame) * 1000) }
+        debugLastFrame = currentTime
+        debugFrames += 1
+        if currentTime - debugWindowStart >= 1 {
+            debugRenderFPS = debugFrames
+            debugWorstFrameMs = debugWorst
+            debugFrames = 0
+            debugWorst = 0
+            debugWindowStart = currentTime
+        }
+    }
+    #endif
 
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)

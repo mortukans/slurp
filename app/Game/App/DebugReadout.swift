@@ -112,6 +112,8 @@ struct DebugReadout: View {
             "nx=\(point(scene?.coachPointInView()))",
             "bk=\(point(scene?.debugBlockedPointInView()))",
             "fps=\(meter.fps)",
+            "sfps=\(scene?.debugRenderFPS ?? 0)",
+            String(format: "worst=%.0f", scene?.debugWorstFrameMs ?? 0),
             String(format: "mem=%.1f", meter.memoryMB),
             "c=\(coins())"
         ]

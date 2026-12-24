@@ -750,6 +750,30 @@ final class PerfTests: SlurpDriver {
         perf("level=\(level) end")
     }
 
+    /// Lag on full bowls: 10 s idle on level 300, then taps as fast as the readout allows (many noodles in the air),
+    /// logging the board's own frame rate (sfps) and its longest frame (worst, ms) about every second.
+    func testPerfStress300() {
+        launch(["-screen", "board", "-level", "300"])
+        pause(3)
+        let idleEnd = Date().addingTimeInterval(10)
+        while Date() < idleEnd {
+            if let d = readDbg() { print("[PERF] stress300 idle \(d.raw)") }
+            pause(1)
+        }
+        var lastLog = Date()
+        let end = Date().addingTimeInterval(25)
+        while Date() < end {
+            guard let d = readDbg() else { pause(0.2); continue }
+            if d.ov != "none" || d.st != "play" { print("[PERF] stress300 end \(d.raw)"); break }
+            if let p = d.next { tap(p) }
+            if Date().timeIntervalSince(lastLog) > 1 {
+                print("[PERF] stress300 taps \(d.raw)")
+                lastLog = Date()
+            }
+            pause(0.05)
+        }
+    }
+
     func testPerfLevel001() { launchMetric(level: 1); sample(level: 1) }
     func testPerfLevel140() { launchMetric(level: 140); sample(level: 140) }
     func testPerfLevel300() { launchMetric(level: 300); sample(level: 300) }
