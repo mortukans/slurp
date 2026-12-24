@@ -41,7 +41,8 @@ struct SkinTryScreen: View {
     private func picture(compact: Bool) -> some View {
         switch skin {
         case .rim(let id, _):
-            Image("bowl_\(id)_full")
+            // B-035: the same full bowl with noodles as the rim tiles.
+            NoodleBowlArt.picture("bowl_\(id)_full")
                 .resizable()
                 .scaledToFit()
                 .frame(width: compact ? 110 : 150, height: compact ? 110 : 150)
