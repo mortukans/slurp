@@ -671,8 +671,9 @@ extension SlurpBoardScene {
         }
         guard let i = candidates.randomElement(), let body = noodleNodes[i], let b = boxes[i] else { return }
         let track = tracks[i]
-        let columns = max(4, min(28, Int(b.width / 0.28)))
-        let rows = max(4, min(28, Int(b.height / 0.28)))
+        // At most 14 x 14 (was 28 x 28): the bulge is soft, and a fine grid is rebuilt every frame of the ripple.
+        let columns = max(4, min(14, Int(b.width / 0.5)))
+        let rows = max(4, min(14, Int(b.height / 0.5)))
         var source: [SIMD2<Float>] = []
         for row in 0...rows {
             for column in 0...columns {

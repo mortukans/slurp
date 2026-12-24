@@ -587,11 +587,13 @@ final class SlurpBoardScene: SKScene {
         let p = pose(i)
         let b = box(of: p)
         let d = dough(i)
-        let shadow = paint(b) { NoodlePainter.shadow($0, p) }
-        let body = paint(b) { [self] c in paintBody(c, i, p, d) }
-        shadowLayer.addChild(shadow)
+        // Lag on full bowls: shadow and body in ONE texture, so a board of 40 noodles blends 40 big transparent sprites
+        // per frame instead of 80. The shadow keeps its offset and softness; it now falls on the noodle beside it.
+        let body = paint(b) { [self] c in
+            NoodlePainter.shadow(c, p)
+            paintBody(c, i, p, d)
+        }
         noodleLayer.addChild(body)
-        shadowNodes[i] = shadow
         noodleNodes[i] = body
         poses[i] = p
         boxes[i] = b
