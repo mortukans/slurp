@@ -134,6 +134,8 @@ class SlurpDriver: XCTestCase {
 
     /// System alerts (tracking), the UMP consent form, and the close button of a full-screen ad.
     var consentTaps = 0
+    /// Set by a test right before the moment the consent form can come (Next on level 3, a first rewarded tap).
+    var consentExpected = false
 
     @discardableResult
     func handleInterruptions(adsToo: Bool) -> Bool {
@@ -152,7 +154,8 @@ class SlurpDriver: XCTestCase {
         // after the page finished loading. Search every element type by label, web views first.
         // The form shows once per install. After a few taps it is gone, but its hidden web view can stay in the
         // accessibility tree; stop looking then, or the test taps a ghost forever.
-        if consentTaps >= 3 { return false }
+        // Only where the form can really come (a hidden copy of the form is in the tree from launch on).
+        if consentTaps >= 3 || !consentExpected { return false }
         let screen = app.frame
         let consentLabels = ["Do not consent", "Don't consent", "Do Not Consent", "Do not Consent"]
         let consentPredicate = NSPredicate(format: "label IN %@", consentLabels)
@@ -362,8 +365,9 @@ final class RecordTests: SlurpDriver {
             if result == "win" { break }
         }
         pause(3)
+        consentExpected = true
         tapButton("Next", note: "after tutorial")
-        pause(5)
+        for _ in 0..<8 { if !handleInterruptions(adsToo: false) { pause(1) } }
         step("map after tutorial")
         pause(3)
     }
@@ -382,9 +386,9 @@ final class RecordTests: SlurpDriver {
         while tutorialRounds < 6, let d = readDbg(), d.mode.hasPrefix("tutorial") {
             tutorialRounds += 1
             if tutorialRounds == 1 { step("CLIP-B-009-START tutorial, then consent after level 3") }
+            consentExpected = true
             playLevel("tutorial \(d.mode)", live: true)
-            pause(2)
-            _ = handleInterruptions(adsToo: false)
+            for _ in 0..<6 { if !handleInterruptions(adsToo: false) { pause(1) } }
         }
         for level in 4...20 {
             ensureBoard(live: true)
@@ -412,13 +416,27 @@ final class RecordTests: SlurpDriver {
 
     /// After Next the app may show the map (after the tutorial, or after the consent form): tap Play there.
     func ensureBoard(live: Bool) {
-        for _ in 0..<6 {
+        let start = Date()
+        while Date().timeIntervalSince(start) < 60 {
             if readDbg() != nil { return }
             if handleInterruptions(adsToo: live) { continue }
             if tapButton("Play", wait: 3) { pause(2); continue }
             pause(1)
         }
+        // Seen on the iOS 27.3 simulator: the AdMob test interstitial's countdown froze at about 95% and its close
+        // button never came. Keep proof, then restart the app so the run can go on.
+        stuckAds += 1
+        step("no board for 60 s: a full-screen ad seems stuck (close button never came): screenshot, restart the app")
+        screenshot("stuck-ad-\(stuckAds)")
+        app.terminate()
+        pause(2)
+        app.launch()
+        passSplash()
+        pause(2)
+        _ = tapButton("Play", wait: 4)
+        pause(2)
     }
+    var stuckAds = 0
 
     func findMapLevel(_ level: Int) -> Bool {
         let predicate = NSPredicate(format: "label BEGINSWITH %@", "Level \(level),")
@@ -1030,6 +1048,7 @@ final class BugTests: SlurpDriver {
         pause(2)
         tapButton("Gift")
         pause(2)
+        consentExpected = true
         tapButton("Take it twice")
         let end = Date().addingTimeInterval(40)
         while Date() < end {
