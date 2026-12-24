@@ -438,61 +438,49 @@ EOF2
   ;;
 
 profile)
-  # Lag on full boards: Time Profiler on the simulator while PerfTests plays level 300 and 140 (taps), plus the
-  # DEBUG fps readout. Simulator CPU, not a phone: use it for WHERE the time goes, not how much.
+  # Lag on full boards: Time Profiler with the app launched by xctrace straight onto a full board (idle play
+  # animations: breathing, blinks, ripples, steam). Simulator CPU: shows WHERE the time goes, not phone numbers.
   for lv in 300 140; do
-    : > "$OUT/logs/uitest-perf-$lv.txt"
-    xcodebuild test-without-building "${XU[@]}" -only-testing:SlurpUITests/PerfTests/testPerfLevel$lv \
-      -resultBundlePath "$OUT/xcres-tmp/perf$lv.xcresult" > "$OUT/logs/uitest-perf-$lv.txt" 2>&1 &
-    XP=$!
-    PID=""
-    for i in $(seq 1 120); do
-      grep -q "level=$lv t=0" "$OUT/logs/uitest-perf-$lv.txt" 2>/dev/null && PID=$(pgrep -n -f "/Slurp.app/Slurp" 2>/dev/null || true)
-      [ -n "$PID" ] && [ "$PID" != "-" ] && break
-      sleep 1
-    done
-    echo "level $lv pid $PID" >> "$OUT/logs/profile.txt"
-    if [ -n "$PID" ] && [ "$PID" != "-" ]; then
-      xcrun xctrace record --template "Time Profiler" --attach "$PID" --time-limit 18s --output "$RAW/p$lv.trace" >> "$OUT/logs/profile.txt" 2>&1 || true
-      xcrun xctrace export --input "$RAW/p$lv.trace" --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' > "$RAW/p$lv.xml" 2>> "$OUT/logs/profile.txt" || true
-      python3 - "$RAW/p$lv.xml" "$lv" >> "$OUT/logs/profile.txt" <<'PY'
-import sys, re, collections
+    xcrun simctl terminate "$U390" "$BUNDLE" >/dev/null 2>&1 || true
+    xcrun xctrace record --template "Time Profiler" --device "$U390" --time-limit 20s --output "$RAW/p$lv.trace" \
+      --launch -- "$APP" -preview -screen board -level $lv >> "$OUT/logs/profile.txt" 2>&1 || true
+    xcrun xctrace export --input "$RAW/p$lv.trace" --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' > "$RAW/p$lv.xml" 2>> "$OUT/logs/profile.txt" || true
+    python3 - "$RAW/p$lv.xml" "$lv" >> "$OUT/logs/profile.txt" <<'PY'
+import sys, collections
 import xml.etree.ElementTree as ET
 path, lv = sys.argv[1], sys.argv[2]
 try:
     root = ET.parse(path).getroot()
 except Exception as e:
     print("parse failed", e); sys.exit()
-ids = {}
+names = {}
 for el in root.iter():
-    if el.get("id") and el.get("name"):
-        ids[el.get("id")] = el.get("name")
-self_count = collections.Counter(); incl = collections.Counter(); total = 0
+    if el.get("id") and el.get("name"): names[el.get("id")] = el.get("name")
+threads = {}
+for el in root.iter("thread"):
+    if el.get("id") and el.get("fmt"): threads[el.get("id")] = el.get("fmt")
+selfc = collections.Counter(); incl = collections.Counter(); per_thread = collections.Counter(); total = 0
 for row in root.iter("row"):
+    th = row.find("thread")
+    tname = (th.get("fmt") if th is not None and th.get("fmt") else threads.get(th.get("ref"), "?") if th is not None else "?")
     bt = row.find("backtrace")
     if bt is None: continue
-    names = []
-    for fr in bt.iter("frame"):
-        n = fr.get("name") or ids.get(fr.get("ref"), "?")
-        names.append(n)
-    if not names: continue
+    fr = [f.get("name") or names.get(f.get("ref"), "?") for f in bt.iter("frame")]
+    if not fr: continue
     total += 1
-    self_count[names[0]] += 1
-    for n in set(names): incl[n] += 1
-print(f"== level {lv}: {total} samples")
-print("-- top self")
-for n, c in self_count.most_common(25): print(f"{100*c/total:5.1f}% {n[:150]}")
-print("-- top inclusive (Slurp code)")
-for n, c in incl.most_common(400):
-    if any(k in n for k in ("Slurp", "Noodle", "Bowl", "Shell", "Play", "Udo", "Coach", "Debug")):
-        print(f"{100*c/total:5.1f}% {n[:150]}")
+    per_thread[tname.split(" ")[0][:40]] += 1
+    selfc[fr[0]] += 1
+    for n in set(fr): incl[n] += 1
+print(f"== level {lv}: {total} samples (1 ms each)")
+print("-- by thread"); [print(f"{c:6d} {t}") for t, c in per_thread.most_common(8)]
+print("-- top self"); [print(f"{100*c/max(1,total):5.1f}% {n[:160]}") for n, c in selfc.most_common(30)]
+print("-- top inclusive")
+for n, c in incl.most_common(80): print(f"{100*c/max(1,total):5.1f}% {n[:160]}")
 PY
-    fi
-    wait $XP || true
-    grep -h "\[PERF\]" "$OUT/logs/uitest-perf-$lv.txt" >> "$OUT/logs/profile.txt" || true
   done
   cat "$OUT/logs/profile.txt"
   ;;
+
 
 smoke)
   shot "$U390" 390 03_map -preview -screen map
