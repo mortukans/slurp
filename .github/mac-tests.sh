@@ -100,7 +100,19 @@ record() { # name test [stop-marker] [max-seconds]
   local name=$1 test=$2 stop=${3:-} maxs=${4:-0}
   local log="$OUT/logs/uitest-$name.txt"
   : > "$log"
-  xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/$name.mp4" > "$RAW/$name.rec.txt" 2>&1 &
+  # The simulator recorder sometimes stops by itself in long live runs (seen at 2:47 and 0:32): record in
+  # segments, start a new one whenever the last one ended, join them at the end (a gap of about 1 s each).
+  rm -f "$RAW/$name.stoprec" "$RAW"/seg-"$name"-*.mov
+  (
+    k=0
+    while [ ! -f "$RAW/$name.stoprec" ] && [ $k -lt 40 ]; do
+      k=$((k+1))
+      xcrun simctl io "$U390" recordVideo --codec=h264 --force "$RAW/seg-$name-$(printf %02d $k).mov" >> "$RAW/$name.rec.txt" 2>&1 &
+      echo $! > "$RAW/$name.recpid"
+      wait $!
+      [ -f "$RAW/$name.stoprec" ] || echo "segment $k ended by itself at $(date -u +%H:%M:%S)" >> "$RAW/$name.rec.txt"
+    done
+  ) &
   local rp=$!
   sleep 2
   now > "$RAW/$name.start"
@@ -125,8 +137,20 @@ record() { # name test [stop-marker] [max-seconds]
     wait $xp || true
   fi
   sleep 2
-  kill -INT $rp 2>/dev/null || true
+  touch "$RAW/$name.stoprec"
+  kill -INT "$(cat "$RAW/$name.recpid" 2>/dev/null)" 2>/dev/null || true
   wait $rp 2>/dev/null || true
+  local segs=( "$RAW"/seg-"$name"-*.mov )
+  if [ ${#segs[@]} -eq 1 ] && [ -f "${segs[0]}" ]; then
+    mv "${segs[0]}" "$RAW/$name.mp4"
+  elif [ ${#segs[@]} -gt 1 ]; then
+    : > "$RAW/$name.concat.txt"
+    for f in "${segs[@]}"; do echo "file '$f'" >> "$RAW/$name.concat.txt"; done
+    ffmpeg -loglevel error -y -f concat -safe 0 -i "$RAW/$name.concat.txt" -c copy "$RAW/$name.mp4" \
+      || ffmpeg -loglevel error -y -f concat -safe 0 -i "$RAW/$name.concat.txt" -c:v libx264 -crf 23 -an "$RAW/$name.mp4"
+    echo "joined ${#segs[@]} segments" >> "$RAW/$name.rec.txt"
+    rm -f "${segs[@]}"
+  fi
   [ -n "$stop" ] && { wait $xp || true; }
   grep -E "Test Case .*(passed|failed)" "$log" | tail -2 || true
 }
@@ -388,6 +412,15 @@ c01extra)
   done
   stamp "c01extra recordings done"
   finish_recordings "C01 extra: preview films (hard level, modes, menus) and level starts"
+  ;;
+
+liveads2)
+  # Live AdMob test ads on a fresh install: tutorial, consent after level 3, levels 4-20 (interstitials, banner).
+  logstart
+  fresh_install
+  record 02-ads-levels-4-to-8 SlurpUITests/RecordTests/test02LiveAdsRun "" 3000
+  stamp "liveads2 done"
+  finish_recordings "LIVE fresh install: tutorial 1-3, consent after level 3, levels 4-20 with AdMob test ads, then level 2 again"
   ;;
 
 smoke)

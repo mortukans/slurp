@@ -376,8 +376,18 @@ final class RecordTests: SlurpDriver {
         step("map")
         pause(2)
         tapButton("Play")
+        // A fresh install starts with the tutorial (levels 1-3); the consent questions come after Next on level 3,
+        // then the map. Play those first, so "level 4" below is really level 4.
+        var tutorialRounds = 0
+        while tutorialRounds < 6, let d = readDbg(), d.mode.hasPrefix("tutorial") {
+            tutorialRounds += 1
+            if tutorialRounds == 1 { step("CLIP-B-009-START tutorial, then consent after level 3") }
+            playLevel("tutorial \(d.mode)", live: true)
+            pause(2)
+            _ = handleInterruptions(adsToo: false)
+        }
         for level in 4...20 {
-            if level == 4 { step("CLIP-B-009-START level 4 begins (consent timing)") }
+            ensureBoard(live: true)
             playLevel("level \(level)", live: true, double: level == 5)
             if level == 5 { step("CLIP-B-009-END after level 5") }
             if level == 8 {
@@ -398,6 +408,16 @@ final class RecordTests: SlurpDriver {
             step("replay level 2: level 2 NOT FOUND on the map")
         }
         mark("end-adslog")
+    }
+
+    /// After Next the app may show the map (after the tutorial, or after the consent form): tap Play there.
+    func ensureBoard(live: Bool) {
+        for _ in 0..<6 {
+            if readDbg() != nil { return }
+            if handleInterruptions(adsToo: live) { continue }
+            if tapButton("Play", wait: 3) { pause(2); continue }
+            pause(1)
+        }
     }
 
     func findMapLevel(_ level: Int) -> Bool {
