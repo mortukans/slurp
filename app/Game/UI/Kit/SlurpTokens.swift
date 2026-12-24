@@ -290,4 +290,16 @@ extension View {
     func slurpTextLip(_ color: Color, y: CGFloat = 2) -> some View {
         shadow(color: color, radius: 0, x: 0, y: y)
     }
+
+    /// B-013: white button text on the light top of the gloss is under 3:1. A 1 pt outline in the lip colour
+    /// (6.5:1 or more against white for every button colour) puts a dark edge around each letter, then the
+    /// prototype's 2 pt lip line under it. The button colours stay the package's own.
+    func slurpTextOutline(_ color: Color, y: CGFloat = 2) -> some View {
+        self
+            .shadow(color: color, radius: 0, x: 1, y: 0)
+            .shadow(color: color, radius: 0, x: -1, y: 0)
+            .shadow(color: color, radius: 0, x: 0, y: 1)
+            .shadow(color: color, radius: 0, x: 0, y: -1)
+            .shadow(color: color, radius: 0, x: 0, y: y)
+    }
 }

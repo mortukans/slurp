@@ -115,7 +115,7 @@ struct GlossyStyle: ButtonStyle {
             configuration.label
                 .font(SlurpFont.display(fontSize ?? size.fontSize))
                 .foregroundStyle(Color.white)
-                .slurpTextLip(color.lip)
+                .slurpTextOutline(color.lip)
                 .lineLimit(lines)
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.7)
