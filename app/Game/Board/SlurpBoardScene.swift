@@ -216,8 +216,6 @@ final class SlurpBoardScene: SKScene {
     var tableNode: SKSpriteNode?
     var bowlNode: BowlNode?
     var bowlKey = ""
-    /// C01-24: the bowl painted in the background by the stage before the scene was shown.
-    var prepaintedBowl: PrepaintedBowl?
     let bowlLayer = SKNode()
     let shadowLayer = SKNode()
     let glowLayer = SKNode()
@@ -466,15 +464,8 @@ final class SlurpBoardScene: SKScene {
         let key = "\(cell)|\(rim)|\(style.id)|\(scale)"
         if key != bowlKey || bowlNode == nil {
             bowlNode?.removeFromParent()
-            let picture = painting ?? engine.level.picture
-            let images: BowlImages
-            if let pre = prepaintedBowl, pre.key == "\(cell)|\(rim)|\(style.id)|\(scale)|\(picture)" {
-                images = pre.images
-            } else {
-                images = BowlPainter.render(board: bowlBoard, cellSize: cell, rimWidth: rim, style: style, world: world,
-                                            painting: picture, scale: scale)
-            }
-            prepaintedBowl = nil
+            let images = BowlPainter.render(board: bowlBoard, cellSize: cell, rimWidth: rim, style: style, world: world,
+                                            painting: painting ?? engine.level.picture, scale: scale)
             let node = BowlNode(images: images)
             bowlLayer.addChild(node)
             bowlNode = node
