@@ -141,6 +141,8 @@ struct MapScreen: View {
                 SideButton(image: "moon", title: twoLines(L("home.menu")), size: small ? 54 : 60) {
                     if state.midnightOpen { onMidnight() } else { note = L("menu.locked") }
                 }
+                // O-3: the picture title is broken over two lines; VoiceOver reads the name in one piece.
+                .accessibilityLabel(L("home.menu"))
                 .accessibilityValue(state.midnightOpen ? "" : L("menu.locked"))
             }
             Spacer()
