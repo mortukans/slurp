@@ -368,6 +368,7 @@ EOF2
     xcrun simctl io "$1" screenshot "$OUT/screens/$2/00_launch_screen.png" >/dev/null 2>&1
     wait
   }
+  xcrun simctl launch "$U390" "$BUNDLE" -preview -screen map >/dev/null; sleep 25   # warm-up: the first launch of a new build is slow
   launchshot "$U390" 390
   echo "$SET" | shots "$U390" 390
   stamp "390 done"
