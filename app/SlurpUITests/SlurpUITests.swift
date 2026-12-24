@@ -417,10 +417,20 @@ final class RecordTests: SlurpDriver {
     /// After Next the app may show the map (after the tutorial, or after the consent form): tap Play there.
     func ensureBoard(live: Bool) {
         let start = Date()
+        var cornerTaps = 0
         while Date().timeIntervalSince(start) < 60 {
             if readDbg() != nil { return }
             if handleInterruptions(adsToo: live) { continue }
             if tapButton("Play", wait: 3) { pause(2); continue }
+            // The AdMob test interstitial's close button (top right, about 366,71 pt on a 390 pt phone) has no
+            // label the queries find. Tap it once the ad had a few seconds.
+            if live, Date().timeIntervalSince(start) > 6, cornerTaps < 4 {
+                cornerTaps += 1
+                step("full-screen ad: tap its close button (top right corner)")
+                tap(CGPoint(x: app.frame.width - 24, y: 71))
+                pause(2)
+                continue
+            }
             pause(1)
         }
         // Seen on the iOS 27.3 simulator: the AdMob test interstitial's countdown froze at about 95% and its close
