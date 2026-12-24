@@ -127,13 +127,13 @@ final class ShellBoardStage: ObservableObject {
             switch mode {
             case .tutorial(let step):
                 guard let level = journey(step) else { throw LevelStoreError.empty("levels") }
-                try show(level, world: level.world, hearts: SlurpEngine.maxHearts, resume: resume)
+                try await show(level, world: level.world, hearts: SlurpEngine.maxHearts, resume: resume)
             case .journey(let number):
                 guard let level = journey(number) else { throw LevelStoreError.empty("levels") }
-                try show(level, world: level.world, hearts: SlurpEngine.maxHearts, resume: resume)
+                try await show(level, world: level.world, hearts: SlurpEngine.maxHearts, resume: resume)
             case .daily:
                 let level = try await progress.dailyBoard(factory: boards())
-                try show(level, world: progress.daily.world, hearts: SlurpEngine.maxHearts, resume: resume,
+                try await show(level, world: progress.daily.world, hearts: SlurpEngine.maxHearts, resume: resume,
                          picture: progress.daily.picture)
             case .midnight:
                 try await nextMidnightBowl(resume: resume)
@@ -158,7 +158,7 @@ final class ShellBoardStage: ObservableObject {
         }
         emptied = spec.emptied
         bowl = spec.emptied + 1
-        try show(level, world: spec.world, hearts: progress.midnightRun?.hearts ?? SlurpEngine.maxHearts, resume: resume,
+        try await show(level, world: spec.world, hearts: progress.midnightRun?.hearts ?? SlurpEngine.maxHearts, resume: resume,
                  picture: spec.picture)
     }
 
@@ -169,7 +169,7 @@ final class ShellBoardStage: ObservableObject {
             && state.lid.count == level.cloches.count
     }
 
-    private func show(_ level: SlurpLevel, world: Int, hearts: Int, resume saved: SlurpState?, picture painting: Int? = nil) throws {
+    private func show(_ level: SlurpLevel, world: Int, hearts: Int, resume saved: SlurpState?, picture painting: Int? = nil) async throws {
         let resume = saved.flatMap { fits($0, level) ? $0 : nil }
         let scene = SlurpBoardScene(level: level, world: world, look: try SlurpLook.load(), hearts: hearts, resume: resume)
         scene.size = size
@@ -177,6 +177,16 @@ final class ShellBoardStage: ObservableObject {
         scene.bowlStyle = BowlStyle.named(rim)
         picture = painting ?? level.picture
         scene.painting = picture
+        // C01-24: paint the bowl off the main thread while the spinner still shows (level 140 took ~0.3 s on the
+        // simulator's main thread). The scene uses it if its first build has the same size.
+        let paintStyle = scene.bowlStyle ?? BowlStyle.auto(world: world)
+        let paintSize = size
+        let paintScale = UIScreen.main.scale
+        let paintPicture = picture
+        scene.prepaintedBowl = await Task.detached(priority: .userInitiated) {
+            SlurpBoardScene.prepaintBowl(level: level, world: world, style: paintStyle, painting: paintPicture,
+                                         size: paintSize, scale: paintScale)
+        }.value
         scene.showsGuide = look.showsGuide
         scene.shakesScreen = look.shakesScreen
         scene.reduceMotion = look.reduceMotion
