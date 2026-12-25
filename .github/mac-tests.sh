@@ -294,7 +294,12 @@ fleet)
     [ $k = frozen1 ] && for d in $(notifpids); do echo "stop $d" >> "$OUT/logs/hang.txt"; kill -STOP "$d"; done
     P=$(xcrun simctl launch "$U390" "$BUNDLE" | awk '{print $2}'); sleep 8
     sample "$P" 1 -file "$OUT/logs/hang-$k.txt" >/dev/null 2>&1 || true
-    echo "$k: main thread inside the notification service: $(sed -n '1,/^    [0-9]* Thread.*[^m]$/p' "$OUT/logs/hang-$k.txt" 2>/dev/null | grep -cE 'removePendingNotificationRequests|UNUserNotificationCenter')" | tee -a "$OUT/logs/hang.txt"
+    # The first thread of the call graph is the main thread (its queue name changes while it is blocked).
+    awk '/^Call graph/ {on=1} on && /^    [0-9]+ Thread/ {n++} n>1 {exit} on {print}' "$OUT/logs/hang-$k.txt" > "$OUT/logs/hang-$k-main.txt" 2>/dev/null
+    N=$(grep -cE 'removePendingNotificationRequests|UNUserNotificationCenter' "$OUT/logs/hang-$k-main.txt")
+    echo "$k: main thread inside the notification service: $N lines" | tee -a "$OUT/logs/hang.txt"
+    [ "$N" = 0 ] || FAIL=1
+    grep -q "Thread" "$OUT/logs/hang-$k-main.txt" || { echo "$k: no sample" | tee -a "$OUT/logs/hang.txt"; FAIL=1; }
     xcrun simctl io "$U390" screenshot "$OUT/screens/390/start-$k.png" >/dev/null 2>&1
   done
   for d in $(notifpids); do kill -CONT "$d"; done
