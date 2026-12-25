@@ -30,7 +30,7 @@ final class StandInAdTests: SlurpDriver {
 
     /// The forced ad between the win and the panel; the player even goes Home during it.
     func testWinAdAndHomeUnderAPage() {
-        launch(["-screen", "board", "-level", "30", "-adpage"])
+        launch(["-screen", "board", "-level", "87", "-adpage"])
         _ = play(until: 5, stopAfterTaps: 1)
         let before = readDbg()?.coins ?? -1
         let end = Date().addingTimeInterval(120)
@@ -47,7 +47,7 @@ final class StandInAdTests: SlurpDriver {
         XCTAssertEqual(d?.more["star"], 3)
         XCTAssertEqual(d?.more["li"], 1)
         let paid = (d?.coins ?? -1) - before
-        XCTAssertTrue((25...50).contains(paid) || paid == 5, "paid once: \(paid)")
+        XCTAssertTrue([15, 20, 25, 40, 45, 50].contains(paid), "paid once: \(paid)")
         step("paid \(paid)")
         tapButton("Next")
         XCTAssertTrue(wait(15) { readDbg()?.ov != "win" })
@@ -73,7 +73,7 @@ final class StandInAdTests: SlurpDriver {
 
     /// The ad comes up only after the game has gone on: the next board waits under it, and it counts for the pause.
     func testLateAdPausesTheBoardAndCounts() {
-        launch(["-screen", "board", "-level", "30", "-latead"])
+        launch(["-screen", "board", "-level", "87", "-latead"])
         let end = Date().addingTimeInterval(120)
         while Date() < end, let d = readDbg(), d.st == "play" { if let p = d.next { tap(p) }; pause(0.3) }
         XCTAssertTrue(waitFor("win", max: 15))
@@ -135,7 +135,7 @@ final class StandInLiveTests: SlurpDriver {
     private var trackingAlert: XCUIElement { springboard.alerts.firstMatch }
 
     /// Apple's question could not be asked right after the form: ads run, and it comes before the next chance.
-    /// The first banner request fails: it is asked for again on the same board.
+    /// The first banner request fails: it is asked for again.
     func testMissedTrackingQuestionAndBannerComeAgain() {
         arguments = ["-missatt", "-bannerfail"]
         winLevel13()
@@ -155,19 +155,20 @@ final class StandInLiveTests: SlurpDriver {
         pause(5)
         XCTAssertFalse(trackingAlert.exists, "missed on purpose")
         XCTAssertEqual(readDbg()?.mode, "journey:14")
-        let bannerEnd = Date().addingTimeInterval(90)
-        while Date() < bannerEnd, (readDbg()?.more["bnok"] ?? 0) == 0 {
-            _ = play(until: 5, stopAfterTaps: 1)
-            pause(6)
-        }
+        // Asked again after 30 s, when a panel closes or the next board opens.
+        pause(34)
         step("banner: \(readDbg()?.raw ?? "-")")
         XCTAssertGreaterThan(readDbg()?.more["bnfail"] ?? 0, 0, "the first request failed")
+        XCTAssertEqual(readDbg()?.more["bnok"], 0)
+        tapButton("Pause")
+        tapButton("Resume")
+        let bannerEnd = Date().addingTimeInterval(20)
+        while Date() < bannerEnd, (readDbg()?.more["bnok"] ?? 0) == 0 { pause(0.5) }
+        step("banner: \(readDbg()?.raw ?? "-")")
         XCTAssertGreaterThan(readDbg()?.more["bnok"] ?? 0, 0, "asked again and loaded")
         screenshot("banner-after-failure")
-        if readDbg()?.ov == "none" {
-            tapButton("Pause")
-            tapButton("Go to map")
-        }
+        tapButton("Pause")
+        tapButton("Go to map")
         pause(2)
         tapButton("Gift")
         tapButton("Take it twice")
@@ -229,6 +230,7 @@ final class StandInShopTests: SlurpDriver {
     }
 
     /// Paid, but Apple's receipt does not check out yet.
+    @MainActor
     func testPaidButNotDelivered() async throws {
         openShop()
         try await shop.setSimulatedError(.verification(.invalidSignature), forAPI: .verification)
@@ -244,6 +246,7 @@ final class StandInShopTests: SlurpDriver {
         XCTAssertTrue(hasCoins(1740))
     }
 
+    @MainActor
     func testRestoreWithoutInternet() async throws {
         openShop()
         try await shop.setSimulatedError(.generic(.networkError(URLError(.notConnectedToInternet))), forAPI: .appStoreSync)

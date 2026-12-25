@@ -285,6 +285,8 @@ final class Store: ObservableObject {
     private var didHang = false
     #endif
 
+    private var purchasesStarted = 0
+
     func buy(_ kind: ProductKind) async -> PurchaseOutcome {
         // Remove Ads is not sold to a pass owner (QA E11); the screens hide it, this is the second lock.
         if kind == .removeAds, !StoreOfferRules.offersRemoveAds(entitlements) { return .failed }
@@ -292,7 +294,18 @@ final class Store: ObservableObject {
         guard !isPurchasing else { return .cancelled }
         guard let product = products[kind] else { return .failed }
         isPurchasing = true
-        defer { isPurchasing = false }
+        purchasesStarted += 1
+        let purchase = purchasesStarted
+        // iOS sometimes never answers. After a minute the shop is free again; a late answer is still paid out.
+        let release = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled, let self = self, self.purchasesStarted == purchase else { return }
+            self.isPurchasing = false
+        }
+        defer {
+            release.cancel()
+            if purchasesStarted == purchase { isPurchasing = false }
+        }
         analytics.log(.purchaseStarted(product: kind.rawValue))
 
         let outcome: PurchaseOutcome
@@ -339,8 +352,10 @@ final class Store: ObservableObject {
             // No connection or another fault. Still check what this phone knows.
             isOffline = true
         }
-        await finishOpenTransactions()
+        let gotCoins = await finishOpenTransactions()
         await refreshEntitlements()
+        // A coin pack that was paid but not delivered yet has just arrived.
+        if gotCoins { return .restored }
         if isAdFree { return .restored }
         if isCancelled { return .cancelled }
         return isOffline ? .offline : .nothingFound
@@ -390,14 +405,29 @@ final class Store: ObservableObject {
         }
     }
 
-    private func finishOpenTransactions() async {
+    /// Returns true if a paid coin pack was delivered.
+    @discardableResult
+    private func finishOpenTransactions() async -> Bool {
+        var gotCoins = false
         for await result in StoreKit.Transaction.unfinished {
-            await handle(result)
+            let isDelivered = await handle(result)
+            if isDelivered, case .verified(let transaction) = result, transaction.revocationDate == nil,
+               catalog.kind(for: transaction.productID)?.coinAmount != nil {
+                gotCoins = true
+            }
         }
+        return gotCoins
     }
+
+    /// Checks run side by side (the return from Apple's payment sheet and the purchase itself): an older check that
+    /// answers late must not take a pass away that a newer one has seen.
+    private var checksStarted = 0
+    private var newestCheckApplied = 0
 
     /// Call at launch and whenever the app becomes active: a subscription can end while the app sleeps.
     func refreshEntitlements() async {
+        checksStarted += 1
+        let check = checksStarted
         var owned: [StoreEntitlements.Owned] = []
         for await result in StoreKit.Transaction.currentEntitlements {
             guard case .verified(let transaction) = result else { continue }
@@ -408,6 +438,8 @@ final class Store: ObservableObject {
                 isUpgraded: transaction.isUpgraded
             ))
         }
+        guard check > newestCheckApplied else { return }
+        newestCheckApplied = check
         apply(StoreEntitlements.resolve(owned, catalog: catalog, now: Date()))
         scheduleExpiryCheck(at: StoreEntitlements.nextExpiry(owned, catalog: catalog, now: Date()))
         // B-025: a trial used in this session (bought, or ended) must take "Try 7 days free" away at once.

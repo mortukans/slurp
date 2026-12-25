@@ -143,25 +143,71 @@ struct ProgressBook {
     /// Someone set the clock far ahead, took the gift and set it back: without this the gift, the pass coins, the free
     /// hints and the Daily Bowl would stay shut until that day. A day more than a week ahead becomes today; a clock set
     /// back by a few days still opens nothing twice. Call on launch and with every day refresh.
+    /// It can also be the other way round: the phone's date is far back now and those days are the real ones. So they are
+    /// set aside, not deleted, and come back when their date is reached.
     mutating func repairFutureDays(now: Date) {
         let today = dayKey(now)
         let limit = dayKey(calendar.date(byAdding: .day, value: 7, to: now) ?? now)
+        var aside = own.setAside ?? ProgressSetAside()
+        bringBackDays(from: &aside, today: today)
+
         if own.latestDayKey > limit { own.latestDayKey = today }
-        if shared.lastGiftKey > limit { shared.lastGiftKey = today }
-        if shared.lastPassGiftKey > limit { shared.lastPassGiftKey = today }
-        if shared.freeHintsKey > limit { shared.freeHintsKey = today }
-        if shared.dailyDoneKeys.contains(where: { $0 > limit }) {
+        if shared.lastGiftKey > limit {
+            aside.giftKeys.append(shared.lastGiftKey)
+            shared.lastGiftKey = today
+        }
+        if shared.lastPassGiftKey > limit {
+            aside.passKeys.append(shared.lastPassGiftKey)
+            shared.lastPassGiftKey = today
+        }
+        if shared.freeHintsKey > limit {
+            aside.hintsUsed[shared.freeHintsKey] = shared.freeHintsUsed
+            shared.freeHintsKey = today
+        }
+        if let last = shared.dailyDoneKeys.max(), last > limit {
+            aside.streaks[last] = shared.dailyStreak
+            aside.doneKeys = Array(Set(aside.doneKeys).union(shared.dailyDoneKeys.filter { $0 > limit })).sorted()
             shared.dailyDoneKeys.removeAll { $0 > limit }
             shared.dailyStreak = streakEndingAtLastDone()
         }
+        own.setAside = aside == ProgressSetAside() ? nil : aside
     }
 
-    /// Days in a row up to the latest solved one.
-    private func streakEndingAtLastDone() -> Int {
+    private mutating func bringBackDays(from aside: inout ProgressSetAside, today: String) {
+        if let key = aside.giftKeys.filter({ $0 <= today }).max() {
+            shared.lastGiftKey = max(shared.lastGiftKey, key)
+            aside.giftKeys.removeAll { $0 <= today }
+        }
+        if let key = aside.passKeys.filter({ $0 <= today }).max() {
+            shared.lastPassGiftKey = max(shared.lastPassGiftKey, key)
+            aside.passKeys.removeAll { $0 <= today }
+        }
+        if let key = aside.hintsUsed.keys.filter({ $0 <= today }).max() {
+            if key > shared.freeHintsKey {
+                shared.freeHintsKey = key
+                shared.freeHintsUsed = aside.hintsUsed[key] ?? 0
+            }
+            aside.hintsUsed = aside.hintsUsed.filter { $0.key > today }
+        }
+        let days = aside.doneKeys.filter { $0 <= today }
+        guard let last = days.max() else { return }
+        let lastBefore = shared.dailyDoneKeys.max() ?? ""
+        shared.dailyDoneKeys = Array(Set(shared.dailyDoneKeys).union(days).sorted().suffix(numbers.dailyHistoryKept))
+        if last > lastBefore {
+            let counted = streakEndingAtLastDone(knownDay: lastBefore, knownStreak: shared.dailyStreak)
+            shared.dailyStreak = max(counted, aside.streaks[last] ?? 0)
+        }
+        aside.doneKeys.removeAll { $0 <= today }
+        aside.streaks = aside.streaks.filter { $0.key > today }
+    }
+
+    /// Days in a row up to the latest solved one. The history is short: from `knownDay` back the known streak counts.
+    private func streakEndingAtLastDone(knownDay: String = "", knownStreak: Int = 0) -> Int {
         let done = Set(shared.dailyDoneKeys)
         guard var day = shared.dailyDoneKeys.max().flatMap({ noon(ofDayKey: $0) }) else { return 0 }
         var count = 0
         while done.contains(dayKey(day)) {
+            if dayKey(day) == knownDay { return count + knownStreak }
             count += 1
             guard let before = calendar.date(byAdding: .day, value: -1, to: day) else { break }
             day = before

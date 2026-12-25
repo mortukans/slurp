@@ -21,6 +21,8 @@ struct ProgressSave: Codable, Equatable {
     /// Last day key a gift was taken for is SaveData.lastGiftKey. This is the latest day key the game has seen;
     /// a clock set backwards never pays a day twice.
     var latestDayKey = ""
+    /// Days that lay far ahead of the phone's date (ProgressBook.repairFutureDays). Kept until their date comes.
+    var setAside: ProgressSetAside?
 
     // Midnight Menu
     var midnightBest = 0
@@ -54,7 +56,7 @@ struct ProgressSave: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case version, startHelpersGiven, bestStreak, latestDayKey, midnightBest, midnightRun
+        case version, startHelpersGiven, bestStreak, latestDayKey, setAside, midnightBest, midnightRun
         case rim, ownedRims, hat, ownedHats, kitchenPlaced, seenRules, pendingTrialSkin, showsGuideLine, shakesScreen
         case hasPass, hasRemoveAds, openBoard
     }
@@ -67,6 +69,7 @@ struct ProgressSave: Codable, Equatable {
         startHelpersGiven = try box.decodeIfPresent(Bool.self, forKey: .startHelpersGiven) ?? start.startHelpersGiven
         bestStreak = try box.decodeIfPresent(Int.self, forKey: .bestStreak) ?? start.bestStreak
         latestDayKey = try box.decodeIfPresent(String.self, forKey: .latestDayKey) ?? start.latestDayKey
+        setAside = try? box.decodeIfPresent(ProgressSetAside.self, forKey: .setAside)
         midnightBest = try box.decodeIfPresent(Int.self, forKey: .midnightBest) ?? start.midnightBest
         midnightRun = try? box.decodeIfPresent(ProgressMidnightRun.self, forKey: .midnightRun)
         rim = try box.decodeIfPresent(String.self, forKey: .rim) ?? start.rim
@@ -122,6 +125,18 @@ struct ProgressSave: Codable, Equatable {
         encoder.outputFormatting = [.sortedKeys]
         return try? encoder.encode(self)
     }
+}
+
+/// Day keys taken out of the save because they were far ahead of the phone's date. Either that date was set ahead once,
+/// or the phone's date is wrong now (flat battery) and these are the real ones: then they come back with the right date.
+struct ProgressSetAside: Codable, Equatable {
+    var doneKeys: [String] = []
+    /// The streak by its last solved day.
+    var streaks: [String: Int] = [:]
+    var giftKeys: [String] = []
+    var passKeys: [String] = []
+    /// Free pass hints used, by day.
+    var hintsUsed: [String: Int] = [:]
 }
 
 /// Which board a saved game belongs to.
