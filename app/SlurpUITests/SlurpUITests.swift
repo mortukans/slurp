@@ -18,6 +18,8 @@ struct Dbg {
     var fps = 0
     var mem = 0.0
     var coins = -1
+    /// The SpriteKit scene stands still (a panel is open).
+    var paused = false
 
     init?(_ label: String) {
         guard label.contains("st=") else { return nil }
@@ -31,6 +33,7 @@ struct Dbg {
             case "ov": ov = kv[1]
             case "c": coins = Int(kv[1]) ?? -1
             case "ad": ad = kv[1] == "1"
+            case "pz": paused = kv[1] == "1"
             case "h": hearts = Int(kv[1]) ?? 0
             case "left": left = Int(kv[1]) ?? 0
             case "nx": next = Dbg.point(kv[1])
@@ -1148,5 +1151,67 @@ final class BugTests: SlurpDriver {
             screenshot("C01-19-\(name.lowercased())")
             pause(6)
         }
+    }
+}
+
+// MARK: - Fleet round 2026-12-25: these fail when the behaviour is wrong (the capture tests above only print).
+
+final class FleetTests: SlurpDriver {
+    private func openBoard(_ level: Int = 26) {
+        launch(["-screen", "board", "-level", "\(level)"])
+        let end = Date().addingTimeInterval(25)
+        while Date() < end {
+            if let d = readDbg(), d.st == "play", d.next != nil { return }
+            pause(0.5)
+        }
+        XCTFail("the board did not open")
+    }
+
+    /// Pause, go home, come back: SpriteKit wakes its scenes by itself, the board behind the panel must stay still.
+    func testPausedBoardStaysPausedAfterHome() {
+        openBoard()
+        tapButton("Pause")
+        XCTAssertEqual(readDbg()?.ov, "pause")
+        XCTAssertEqual(readDbg()?.paused, true, "paused before going home")
+        XCUIDevice.shared.press(.home)
+        pause(3)
+        app.activate()
+        pause(3)
+        step("back from home: \(readDbg()?.raw ?? "-")")
+        XCTAssertEqual(readDbg()?.ov, "pause")
+        XCTAssertEqual(readDbg()?.paused, true, "still paused after coming back")
+        tapButton("Resume")
+        pause(1)
+        XCTAssertEqual(readDbg()?.paused, false, "runs again after Resume")
+        if let p = readDbg()?.next, let left = readDbg()?.left {
+            tap(p)
+            pause(1.5)
+            XCTAssertLessThan(readDbg()?.left ?? 99, left, "the board can be played on")
+        }
+    }
+
+    private func isInTree(_ label: String) -> Bool {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).firstMatch.exists
+    }
+
+    /// VoiceOver must not reach what lies under an open panel.
+    func testNothingUnderAPanelIsReachable() {
+        openBoard()
+        XCTAssertTrue(isInTree("Hint"))
+        tapButton("Pause")
+        XCTAssertTrue(isInTree("Resume"))
+        XCTAssertFalse(isInTree("Hint"), "helpers under the pause panel")
+        tapButton("Resume")
+        XCTAssertTrue(isInTree("Hint"), "helpers are back")
+        launch(["-screen", "map"])
+        pause(3)
+        XCTAssertTrue(isInTree("Daily Bowl"))
+        tapButton("Gift")
+        XCTAssertTrue(isInTree("Take it"))
+        XCTAssertFalse(isInTree("Daily Bowl"), "map buttons under the gift")
+        XCTAssertFalse(isInTree("Settings"), "tabs under the gift")
+        app.buttons["Close"].firstMatch.tap()
+        pause(1.5)
+        XCTAssertTrue(isInTree("Daily Bowl"), "map buttons are back")
     }
 }

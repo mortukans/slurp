@@ -278,6 +278,46 @@ unit)
   exit $R
   ;;
 
+fleet)
+  # 2026-12-25: unit tests, the FleetTests UI tests (real asserts), and the start while iOS's notification service does
+  # not answer (stopped on purpose, only in the simulator made here), then a few pictures.
+  FAIL=0
+  xcodebuild test-without-building "${XC[@]}" -only-testing:SlurpTests -parallel-testing-enabled NO 2>&1 | tee "$OUT/logs/tests.txt" | grep -E "error:|Executed|failed" || true
+  grep -qF "** TEST EXECUTE SUCCEEDED **" "$OUT/logs/tests.txt" || FAIL=1
+  stamp "unit tests done (fail=$FAIL)"
+  xcodebuild test-without-building "${XU[@]}" -only-testing:SlurpUITests/FleetTests 2>&1 | tee "$OUT/logs/uitest-fleet.txt" | grep -E "error:|Test Case .*(passed|failed)" || true
+  grep -qF "** TEST EXECUTE SUCCEEDED **" "$OUT/logs/uitest-fleet.txt" || FAIL=1
+  stamp "FleetTests done (fail=$FAIL)"
+  notifpids() { xcrun simctl spawn "$U390" launchctl list | awk 'tolower($3) ~ /usernotif/ && $1 ~ /^[0-9]+$/ {print $1}'; }
+  for k in normal frozen1 frozen2; do
+    xcrun simctl terminate "$U390" "$BUNDLE" >/dev/null 2>&1 || true
+    [ $k = frozen1 ] && for d in $(notifpids); do echo "stop $d" >> "$OUT/logs/hang.txt"; kill -STOP "$d"; done
+    P=$(xcrun simctl launch "$U390" "$BUNDLE" | awk '{print $2}'); sleep 8
+    sample "$P" 1 -file "$OUT/logs/hang-$k.txt" >/dev/null 2>&1 || true
+    echo "$k: main thread inside the notification service: $(sed -n '1,/^    [0-9]* Thread.*[^m]$/p' "$OUT/logs/hang-$k.txt" 2>/dev/null | grep -cE 'removePendingNotificationRequests|UNUserNotificationCenter')" | tee -a "$OUT/logs/hang.txt"
+    xcrun simctl io "$U390" screenshot "$OUT/screens/390/start-$k.png" >/dev/null 2>&1
+  done
+  for d in $(notifpids); do kill -CONT "$d"; done
+  stamp "frozen notification service done"
+  if [ "$(awk 'NR==1{print $2}' ../.github/mac-part.txt)" = "pictures" ]; then
+    shots "$U390" 390 <<'EOF2'
+03_map|-preview -screen map
+04_play_ramen|-preview -screen play -level 26
+10_win|-preview -screen win
+11_fail|-preview -screen fail
+17_kitchen|-preview -screen kitchen
+18_shop|-preview -screen shop
+23_pause|-preview -screen pause
+24_gift|-preview -screen gift
+level-300|-preview -screen play -level 300
+shop-offline|-preview -screen shopoffline
+EOF2
+  fi
+  crashes
+  stamp "part=$PART end (fail=$FAIL)"
+  exit $FAIL
+  ;;
+
 perf)
   # C01-24: time to build the board (DEBUG log "[PERF] rebuild"), cold launches straight onto levels 26, 140, 300.
   xcrun simctl bootstatus "$SIMULATOR_ID" -b

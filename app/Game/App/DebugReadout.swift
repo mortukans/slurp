@@ -115,7 +115,8 @@ struct DebugReadout: View {
             "sfps=\(scene?.debugRenderFPS ?? 0)",
             String(format: "worst=%.0f", scene?.debugWorstFrameMs ?? 0),
             String(format: "mem=%.1f", meter.memoryMB),
-            "c=\(coins())"
+            "c=\(coins())",
+            "pz=\(scene?.isPaused == true ? 1 : 0)"
         ]
         return parts.joined(separator: ";")
     }
