@@ -192,7 +192,7 @@ final class StandInShopTests: SlurpDriver {
     }
 
     override func tearDown() {
-        app?.terminate()
+        app.terminate()
         shop?.resetToDefaultState()
         shop?.clearTransactions()
         super.tearDown()
