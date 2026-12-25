@@ -159,9 +159,7 @@ struct ProgressBook {
     /// Days in a row up to the latest solved one.
     private func streakEndingAtLastDone() -> Int {
         let done = Set(shared.dailyDoneKeys)
-        let parts = (shared.dailyDoneKeys.max() ?? "").split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3,
-              var day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) else { return 0 }
+        guard var day = shared.dailyDoneKeys.max().flatMap({ noon(ofDayKey: $0) }) else { return 0 }
         var count = 0
         while done.contains(dayKey(day)) {
             count += 1
@@ -169,6 +167,13 @@ struct ProgressBook {
             day = before
         }
         return count
+    }
+
+    /// Noon of "2026-12-22" in the player's calendar.
+    private func noon(ofDayKey key: String) -> Date? {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
     }
 
     // MARK: Start
@@ -435,13 +440,13 @@ struct ProgressBook {
 
     /// A won Daily Bowl. First win of the day: 10 + 5 per star (+25 Hard) + 30, streak + 1,
     /// every 7th day of the streak 200 coins and one Chopsticks. Again on the same day: 5.
-    /// A bowl opened before midnight and finished after it counts for the day it belongs to.
+    /// A bowl opened on an earlier day (over midnight, or days ago in a sleeping app) counts for the day it belongs to.
     mutating func recordDailyWin(stars rawStars: Int, hard: Bool, now clockNow: Date) -> ProgressWin {
         let stars = min(3, max(1, rawStars))
         var now = clockNow
-        if let board = own.openBoard, board.mode == .daily, board.dayKey == yesterdayKey(clockNow),
-           let dayBefore = calendar.date(byAdding: .day, value: -1, to: clockNow) {
-            now = dayBefore
+        if let board = own.openBoard, board.mode == .daily, let key = board.dayKey, key < dayKey(clockNow),
+           let day = noon(ofDayKey: key) {
+            now = day
         }
         own.openBoard = nil
         rollDay(now: now)
