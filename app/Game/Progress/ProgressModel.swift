@@ -78,6 +78,7 @@ final class ProgressModel {
         book = ProgressBook(shared: save.data, own: ProgressSave.load(from: save.data), numbers: numbers, calendar: calendar())
         change { book, date in
             book.grantStartIfNeeded()
+            book.repairFutureDays(now: date)
             book.rollDay(now: date)
         }
         // Coin purchases (Economy) and iCloud merges change SaveData from outside: take them in.
@@ -133,6 +134,7 @@ final class ProgressModel {
     @discardableResult
     func refreshDay() -> Int {
         return change { book, date in
+            book.repairFutureDays(now: date)
             book.rollDay(now: date)
             return book.claimPassDaily(now: date)
         }

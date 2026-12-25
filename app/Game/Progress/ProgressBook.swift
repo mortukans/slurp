@@ -140,6 +140,37 @@ struct ProgressBook {
         return isNew
     }
 
+    /// Someone set the clock far ahead, took the gift and set it back: without this the gift, the pass coins, the free
+    /// hints and the Daily Bowl would stay shut until that day. A day more than a week ahead becomes today; a clock set
+    /// back by a few days still opens nothing twice. Call on launch and with every day refresh.
+    mutating func repairFutureDays(now: Date) {
+        let today = dayKey(now)
+        let limit = dayKey(calendar.date(byAdding: .day, value: 7, to: now) ?? now)
+        if own.latestDayKey > limit { own.latestDayKey = today }
+        if shared.lastGiftKey > limit { shared.lastGiftKey = today }
+        if shared.lastPassGiftKey > limit { shared.lastPassGiftKey = today }
+        if shared.freeHintsKey > limit { shared.freeHintsKey = today }
+        if shared.dailyDoneKeys.contains(where: { $0 > limit }) {
+            shared.dailyDoneKeys.removeAll { $0 > limit }
+            shared.dailyStreak = streakEndingAtLastDone()
+        }
+    }
+
+    /// Days in a row up to the latest solved one.
+    private func streakEndingAtLastDone() -> Int {
+        let done = Set(shared.dailyDoneKeys)
+        let parts = (shared.dailyDoneKeys.max() ?? "").split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3,
+              var day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) else { return 0 }
+        var count = 0
+        while done.contains(dayKey(day)) {
+            count += 1
+            guard let before = calendar.date(byAdding: .day, value: -1, to: day) else { break }
+            day = before
+        }
+        return count
+    }
+
     // MARK: Start
 
     /// 150 coins (unless Economy already gave them: same SaveData flag), 3 Hints, 1 Chopsticks, 2 Peeks.

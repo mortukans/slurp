@@ -109,6 +109,35 @@ final class ProgressDailyTests: XCTestCase {
         XCTAssertEqual(model.coins, coins + 5)
     }
 
+    /// A clock that was months ahead once must not shut the gift, the pass coins, the hints and the Daily Bowl until then.
+    func testClockOnceFarAheadIsRepaired() {
+        let clock = ProgressTestClock("2026-12-21 12:00")
+        let model = ProgressTestKit.model(clock)
+        model.setEntitlements(pass: true, removeAds: false)
+        _ = model.recordDailyWin(stars: 3, hard: false)
+        clock.set("2026-12-22 12:00")
+        XCTAssertEqual(model.recordDailyWin(stars: 3, hard: false).streak, 2)
+
+        clock.set("2027-03-22 12:00")
+        model.refreshDay()
+        XCTAssertNotNil(model.claimGift(twice: false))
+        _ = model.recordDailyWin(stars: 3, hard: false)
+        for _ in 0..<3 { XCTAssertEqual(model.useHelper(.hint, level: 20), .passFree) }
+
+        clock.set("2026-12-22 13:00")
+        model.refreshDay()
+        XCTAssertFalse(model.isGiftReady, "today counts as taken")
+        XCTAssertTrue(model.isDailyDone, "today's bowl was solved")
+        XCTAssertEqual(model.dailyStreak, 2, "the streak of the real days")
+
+        clock.set("2026-12-23 09:00")
+        XCTAssertEqual(model.refreshDay(), 50, "pass coins come again")
+        XCTAssertTrue(model.isGiftReady)
+        XCTAssertFalse(model.isDailyDone)
+        XCTAssertEqual(model.freeHintsLeft, 3)
+        XCTAssertEqual(model.recordDailyWin(stars: 3, hard: false).streak, 3)
+    }
+
     func testWeekRowAndCountdown() {
         // 2026-12-23 is a Wednesday.
         let clock = ProgressTestClock("2026-12-22 12:00")
