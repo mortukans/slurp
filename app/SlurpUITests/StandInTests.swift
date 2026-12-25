@@ -209,7 +209,9 @@ final class StandInShopTests: SlurpDriver {
     }
 
     private func openShop(_ more: [String] = []) {
-        launch(["-screen", "shop"] + more)
+        // The test shop starts its transaction numbers again each time, so the app's list of delivered ones must be empty.
+        // A launch argument stands in front of UserDefaults (key of Store.deliveryKey).
+        launch(["-screen", "shop", "-coin_delivery_log", "empty"] + more)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Handful' AND label CONTAINS '1.99'")).firstMatch
             .waitForExistence(timeout: 20), "prices")
         XCTAssertTrue(hasCoins(1240))
@@ -252,6 +254,7 @@ final class StandInShopTests: SlurpDriver {
         XCTAssertTrue(hasCoins(1240), "nothing paid out")
         try await shop.setSimulatedError(nil, forAPI: .verification)
         tapRestore()
+        step("says: " + app.staticTexts.allElementsBoundByIndex.prefix(4).map { $0.label }.joined(separator: " | "))
         XCTAssertTrue(says("Purchases restored"), "the message told the player to do this")
         XCTAssertTrue(hasCoins(1740))
     }

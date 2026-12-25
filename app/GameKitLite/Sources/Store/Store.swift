@@ -344,6 +344,7 @@ final class Store: ObservableObject {
     func restorePurchases() async -> RestoreOutcome {
         var isCancelled = false
         var isOffline = false
+        let packsBefore = packsDelivered
         do {
             try await AppStore.sync()
         } catch StoreKitError.userCancelled {
@@ -352,10 +353,10 @@ final class Store: ObservableObject {
             // No connection or another fault. Still check what this phone knows.
             isOffline = true
         }
-        let gotCoins = await finishOpenTransactions()
+        await finishOpenTransactions()
         await refreshEntitlements()
-        // A coin pack that was paid but not delivered yet has just arrived.
-        if gotCoins { return .restored }
+        // A coin pack that was paid but not delivered yet has just arrived (here or through Transaction.updates).
+        if packsDelivered > packsBefore { return .restored }
         if isAdFree { return .restored }
         if isCancelled { return .cancelled }
         return isOffline ? .offline : .nothingFound
@@ -380,6 +381,7 @@ final class Store: ObservableObject {
                     // Not finished on purpose: StoreKit sends it again at the next launch (QA E8).
                     return false
                 }
+                packsDelivered += 1
                 deliveryLog.markDelivered(id)
                 saveDeliveryLog()
             }
@@ -405,20 +407,14 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Returns true if a paid coin pack was delivered.
-    @discardableResult
-    private func finishOpenTransactions() async -> Bool {
-        var gotCoins = false
+    private func finishOpenTransactions() async {
         for await result in StoreKit.Transaction.unfinished {
-            let isDelivered = await handle(result)
-            if isDelivered, case .verified(let transaction) = result, transaction.revocationDate == nil,
-               catalog.kind(for: transaction.productID)?.coinAmount != nil {
-                gotCoins = true
-            }
+            await handle(result)
         }
-        return gotCoins
     }
 
+    /// Coin packs paid out since the start.
+    private var packsDelivered = 0
     /// Checks run side by side (the return from Apple's payment sheet and the purchase itself): an older check that
     /// answers late must not take a pass away that a newer one has seen.
     private var checksStarted = 0
