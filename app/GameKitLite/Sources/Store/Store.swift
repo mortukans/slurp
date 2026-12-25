@@ -31,6 +31,8 @@ enum PurchaseOutcome: Equatable {
     case pending
     case cancelled
     case failed
+    /// Paid, but StoreKit could not verify it or the coins could not be saved yet. StoreKit sends it again.
+    case undelivered
 
     /// One line for a toast. Nil means say nothing (a cancel is not a failure, QA E6).
     var message: String? {
@@ -39,6 +41,7 @@ enum PurchaseOutcome: Equatable {
         case .pending: return L("store.pending")
         case .cancelled: return nil
         case .failed: return L("store.failed")
+        case .undelivered: return L("store.late")
         }
     }
 }
@@ -50,11 +53,14 @@ enum RestoreOutcome: Equatable {
     case nothingFound
     /// The player closed Apple's sign-in: say nothing.
     case cancelled
+    /// Apple did not answer, so nobody knows what this account owns.
+    case offline
 
     var message: String? {
         switch self {
         case .restored: return L("toast.restored")
         case .nothingFound: return L("store.nothing")
+        case .offline: return L("store.offline")
         case .cancelled: return nil
         }
     }
@@ -290,7 +296,7 @@ final class Store: ObservableObject {
             let result = try await product.purchase()
             switch result {
             case .success(let verification):
-                outcome = await handle(verification) ? .success : .failed
+                outcome = await handle(verification) ? .success : .undelivered
             case .pending:
                 outcome = .pending
             case .userCancelled:
@@ -314,17 +320,20 @@ final class Store: ObservableObject {
     /// The same as restore(), with a message for each case (QA E9).
     func restorePurchases() async -> RestoreOutcome {
         var isCancelled = false
+        var isOffline = false
         do {
             try await AppStore.sync()
         } catch StoreKitError.userCancelled {
             isCancelled = true
         } catch {
             // No connection or another fault. Still check what this phone knows.
+            isOffline = true
         }
         await finishOpenTransactions()
         await refreshEntitlements()
         if isAdFree { return .restored }
-        return isCancelled ? .cancelled : .nothingFound
+        if isCancelled { return .cancelled }
+        return isOffline ? .offline : .nothingFound
     }
 
     // MARK: Transactions
