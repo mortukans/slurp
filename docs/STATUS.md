@@ -1,6 +1,6 @@
 # Slurp! status (2026-12-25)
 
-- Everything is on `main` (review C01, own R01 bugs, smoothness work, the 2026-12-25 round). TestFlight build 4 = 44c61ad; the next build comes from the 2026-12-25 round.
+- Everything is on `main` (review C01, own R01 bugs, smoothness work, the 2026-12-25 round). TestFlight build 4 = a1a3d0c; the next build comes from the 2026-12-25 round.
 - Round 2026-12-25: every point of the R01 list (B-001 to B-039) and C01 (01 to 47) was checked again in the code. Leftovers found and fixed: B-027 (paid but undelivered purchase said "nothing was charged"), C01-33 (buttons without sound), B-016 (ad cut off by closing the game).
 - New fixes: start no longer waits for iOS's notification service, paused board stays paused after Home, nothing reachable by VoiceOver under a panel, clock far ahead, Daily Bowl finished days later, consent form time limit, missed tracking question, banner after offline, singular texts.
 - Tests: `.github/mac-part.txt` = `fleet` on the Mac mini (unit tests, FleetTests with real asserts, start with a frozen notification service).

@@ -1200,6 +1200,9 @@ final class FleetTests: SlurpDriver {
         XCTAssertTrue(isInTree("Hint"))
         tapButton("Pause")
         XCTAssertTrue(isInTree("Resume"))
+        // Udo's picture is accessibilityHidden(true) in every state: if it is listed, this tool lists hidden elements too.
+        print("[TREE] control: hidden images listed = \(app.images.allElementsBoundByIndex.map { $0.identifier + "/" + $0.label })")
+        print("[TREE] " + app.debugDescription.replacingOccurrences(of: "\n", with: "\n[TREE] "))
         XCTAssertFalse(isInTree("Hint"), "helpers under the pause panel")
         tapButton("Resume")
         XCTAssertTrue(isInTree("Hint"), "helpers are back")
