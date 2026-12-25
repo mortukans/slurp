@@ -54,6 +54,22 @@ final class CoreTests: XCTestCase {
                       "without the saved history the same moment would show an ad")
     }
 
+    /// The save says "shown" while the ad is on screen: the game closed during the ad must not bring the next one early.
+    func testAdCutOffByClosingTheGameStillCounts() {
+        let start: TimeInterval = 1_000_000
+        let history = AdHistory().recording("interstitial", at: start)
+        var restarted = history
+        restarted.recordPlay()
+        func next(after seconds: TimeInterval) -> AdDecision {
+            AdPacer.interstitial(trigger: .levelWon, context: AdContext(progressLevel: 8, now: start + seconds),
+                                 history: restarted, rules: AdRules())
+        }
+        XCTAssertEqual(next(after: 20), .skip(.tooSoon))
+        XCTAssertEqual(next(after: 61), .show)
+        XCTAssertEqual(AdHistory().recording("rewarded", at: start).lastRewardedAt, start)
+        XCTAssertEqual(AdHistory().recording("app_open", at: start).lastAppOpenAt, start)
+    }
+
     func testMergeKeepsTheBestOfTwoDevices() {
         var phone = SaveData()
         phone.updatedAt = Date(timeIntervalSince1970: 200)
