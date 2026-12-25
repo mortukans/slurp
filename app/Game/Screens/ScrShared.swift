@@ -196,12 +196,16 @@ struct ScrHudPill: View {
 
 /// Coin pill that opens the shop when tapped (when `action` is given).
 struct ScrCoinPill: View {
+    @Environment(\.slurpFeedback) private var feedback
     let coins: Int
     var action: (() -> Void)?
 
     var body: some View {
         if let action {
-            Button(action: action) {
+            Button {
+                feedback.tap()
+                action()
+            } label: {
                 ScrHudPill(icon: "coin", value: coins, showsPlus: true, accessibilityName: L("shop.coins"),
                            accessibilityText: L("gift.coins", ["n": coins]))
             }

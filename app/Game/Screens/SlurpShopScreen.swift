@@ -34,6 +34,7 @@ struct ShopHelperOffer: Identifiable, Equatable {
 /// 18_shop: Shop tab. Pass card, Remove Ads, three coin packs, free coins for an ad, helpers, Restore.
 /// Every money price is passed in from StoreKit, never typed here.
 struct SlurpShopScreen: View {
+    @Environment(\.slurpFeedback) private var feedback
     let coins: Int
     /// Place of the background.
     let world: Int
@@ -77,7 +78,10 @@ struct SlurpShopScreen: View {
                         LazyVGrid(columns: columns, spacing: 14) {
                             ForEach(helpers) { helperTile($0) }
                         }
-                        Button(action: onRestore) {
+                        Button {
+                            feedback.tap()
+                            onRestore()
+                        } label: {
                             Text(L("shop.restore"))
                                 .font(SlurpFont.heavy(16))
                                 .underline()
@@ -100,7 +104,10 @@ struct SlurpShopScreen: View {
     // MARK: Cards
 
     private var passCard: some View {
-        Button(action: onPass) {
+        Button {
+            feedback.tap()
+            onPass()
+        } label: {
             HStack(spacing: 12) {
                 Image("crown")
                     .resizable()

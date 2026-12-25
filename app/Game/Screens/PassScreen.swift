@@ -32,6 +32,7 @@ struct PassScreen: View {
     let onPrivacy: () -> Void
     let onClose: () -> Void
 
+    @Environment(\.slurpFeedback) private var feedback
     @State private var plan: PassPlan?
 
     init(
@@ -147,7 +148,10 @@ struct PassScreen: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if let removeAdsPrice {
-                    Button(action: onRemoveAds) {
+                    Button {
+                        feedback.tap()
+                        onRemoveAds()
+                    } label: {
                         Text(L("pass.or.price", ["price": removeAdsPrice]))
                             .font(SlurpFont.heavy(14.5))
                             .underline()
@@ -191,6 +195,7 @@ struct PassScreen: View {
         let isOn = chosen == item
         let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
         return Button {
+            feedback.tap()
             plan = item
         } label: {
             VStack(spacing: 2) {
@@ -214,7 +219,10 @@ struct PassScreen: View {
     }
 
     private func link(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            feedback.tap()
+            action()
+        } label: {
             Text(title)
                 .font(SlurpFont.heavy(14.5))
                 .underline()
