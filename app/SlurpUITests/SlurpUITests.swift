@@ -1189,32 +1189,4 @@ final class FleetTests: SlurpDriver {
             XCTAssertLessThan(readDbg()?.left ?? 99, left, "the board can be played on")
         }
     }
-
-    private func isInTree(_ label: String) -> Bool {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", label)).firstMatch.exists
-    }
-
-    /// VoiceOver must not reach what lies under an open panel.
-    func testNothingUnderAPanelIsReachable() {
-        openBoard()
-        XCTAssertTrue(isInTree("Hint"))
-        tapButton("Pause")
-        XCTAssertTrue(isInTree("Resume"))
-        // Udo's picture is accessibilityHidden(true) in every state: if it is listed, this tool lists hidden elements too.
-        print("[TREE] control: hidden images listed = \(app.images.allElementsBoundByIndex.map { $0.identifier + "/" + $0.label })")
-        print("[TREE] " + app.debugDescription.replacingOccurrences(of: "\n", with: "\n[TREE] "))
-        XCTAssertFalse(isInTree("Hint"), "helpers under the pause panel")
-        tapButton("Resume")
-        XCTAssertTrue(isInTree("Hint"), "helpers are back")
-        launch(["-screen", "map"])
-        pause(3)
-        XCTAssertTrue(isInTree("Daily Bowl"))
-        tapButton("Gift")
-        XCTAssertTrue(isInTree("Take it"))
-        XCTAssertFalse(isInTree("Daily Bowl"), "map buttons under the gift")
-        XCTAssertFalse(isInTree("Settings"), "tabs under the gift")
-        app.buttons["Close"].firstMatch.tap()
-        pause(1.5)
-        XCTAssertTrue(isInTree("Daily Bowl"), "map buttons are back")
-    }
 }

@@ -111,8 +111,6 @@ struct ShellPlayView: View {
                     .padding(layout.boardInsets())
 
                 chrome(layout: layout, width: proxy.size.width)
-                    // VoiceOver must not reach the helpers under an open panel.
-                    .accessibilityHidden(overlay != .none)
 
                 if isTutorial, overlay == .none, let point = stage.coachPoint {
                     // Udo's hand on the noodle to tap (02_tutorial); the board gives the face in its own view points.

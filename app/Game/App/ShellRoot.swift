@@ -87,8 +87,6 @@ struct ShellRoot: View {
             SlurpPalette.night.ignoresSafeArea()
             screen
                 .disabled(isWatchingAd)
-                // VoiceOver must not walk through the page under an open pop-up.
-                .accessibilityHidden(sheet != nil)
             if let sheet = sheet {
                 sheetView(sheet)
                     .disabled(isWatchingAd)
