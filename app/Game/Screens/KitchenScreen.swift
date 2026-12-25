@@ -94,7 +94,7 @@ struct KitchenScreen: View {
                         .minimumScaleFactor(0.8)
                     ScrProgressBar(value: min(starsToSpend, next.stars), total: next.stars)
                     Text(ready ? scrL("kitchen.reward", ["n": KitchenThing.reward(forIndex: placedCount)])
-                               : scrL("kitchen.need", ["n": next.stars - starsToSpend]))
+                               : scrL(next.stars - starsToSpend == 1 ? "kitchen.need.one" : "kitchen.need", ["n": next.stars - starsToSpend]))
                         .font(SlurpFont.body(14.5))
                         .foregroundStyle(ScrColor.textSoft)
                 }

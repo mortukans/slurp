@@ -28,7 +28,7 @@ struct SkinTryScreen: View {
         ScrOverlayPanel(title: title, onClose: onClose) { compact in
             VStack(spacing: compact ? 10 : 14) {
                 picture(compact: compact)
-                ScrPanelText(text: scrL("album.poor", ["n": coinsMissing]), size: 17)
+                ScrPanelText(text: scrL(coinsMissing == 1 ? "album.poor.one" : "album.poor", ["n": coinsMissing]), size: 17)
                 if canWatchAd {
                     GlossyButton(L("album.try"), color: .teal, icon: "video.fill", action: onTry)
                 }

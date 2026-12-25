@@ -344,7 +344,7 @@ struct FailScreen: View {
     }
 
     private var text: String {
-        if !canRevive { return L("fail.used", ["n": noodlesLeft]) }
+        if !canRevive { return noodlesLeft == 1 ? L("fail.used.one") : L("fail.used", ["n": noodlesLeft]) }
         return noodlesLeft == 1 ? L("fail.text.one") : L("fail.text", ["n": noodlesLeft])
     }
 }

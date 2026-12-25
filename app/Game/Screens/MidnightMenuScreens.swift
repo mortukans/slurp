@@ -48,7 +48,7 @@ struct MidnightOverScreen: View {
                         .font(SlurpFont.display(compact ? 46 : 56))
                         .foregroundStyle(ScrColor.titleRed)
                         .monospacedDigit()
-                    (Text(L("menu.slurped")).foregroundColor(ScrColor.panelText)
+                    (Text(L(slurped == 1 ? "menu.slurped.one" : "menu.slurped")).foregroundColor(ScrColor.panelText)
                      + Text(isNewBest && slurped > 0 ? "  " + L("menu.newbest") : "").foregroundColor(ScrColor.herbDark))
                         .font(SlurpFont.heavy(17))
                         .multilineTextAlignment(.center)

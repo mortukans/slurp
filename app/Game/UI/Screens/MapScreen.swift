@@ -129,7 +129,7 @@ struct MapScreen: View {
                 Pill("\(state.totalStars)", icon: "star_won")
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(slurpA11y("a11y.stars", "{n} stars", ["n": state.totalStars]))
+            .accessibilityLabel(state.totalStars == 1 ? L("a11y.stars.one") : slurpA11y("a11y.stars", "{n} stars", ["n": state.totalStars]))
             .accessibilityHint(L("kitchen.title"))
         }
     }
@@ -631,7 +631,7 @@ private struct MapBowlRow: View {
     private func accessibility(done: Bool, hard: Bool) -> String {
         var text = L("home.level", ["n": level])
         if hard { text += ", " + L("home.hard") }
-        if done { text += ", " + slurpA11y("a11y.stars", "{n} stars", ["n": state.levelStars[level] ?? 1]) }
+        if done { text += ", " + ((state.levelStars[level] ?? 1) == 1 ? L("a11y.stars.one") : slurpA11y("a11y.stars", "{n} stars", ["n": state.levelStars[level] ?? 1])) }
         if level > state.currentLevel { text += ", " + L("home.locked", ["n": level - 1]) }
         return text
     }

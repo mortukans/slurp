@@ -307,7 +307,7 @@ struct ShellRoot: View {
             Sound.play(.unlock)
             note = L("toast.coins", ["n": coins])
         } else if progress.kitchenStarsMissing > 0 {
-            note = L("kitchen.need", ["n": progress.kitchenStarsMissing])
+            note = L(progress.kitchenStarsMissing == 1 ? "kitchen.need.one" : "kitchen.need", ["n": progress.kitchenStarsMissing])
         }
     }
 
