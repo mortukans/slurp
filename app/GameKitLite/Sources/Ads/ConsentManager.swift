@@ -26,7 +26,11 @@ final class ConsentManager: ObservableObject {
     private var isFinished = false
     private var didUpdateInfo = false
     private var lastInfoFailure: Date?
+    /// Google's form is done: the ads may start at every launch.
     private let finishedKey = "consent_flow_finished"
+    /// Apple's question was answered (or is not needed). Kept apart: if it was missed, the ads still start and only the
+    /// question comes again.
+    private let trackingKey = "tracking_question_finished"
 
     /// - Parameter isEnabled: false in previews and UI tests, where no window may appear.
     init(analytics: AnalyticsLogging, isEnabled: Bool, startAds: @escaping () -> Void) {
@@ -45,7 +49,7 @@ final class ConsentManager: ObservableObject {
         let formIsWaiting = ConsentInformation.shared.consentStatus == .required
         let askedBefore = UserDefaults.standard.bool(forKey: finishedKey)
         if ConsentInformation.shared.canRequestAds, !formIsWaiting, askedBefore {
-            isFinished = true
+            isFinished = UserDefaults.standard.bool(forKey: trackingKey)
             startAds()
         }
     }
@@ -58,22 +62,29 @@ final class ConsentManager: ObservableObject {
 
         // Offline: do not let the player wait again at every level. Two minutes later it is tried again.
         let failedJustNow = lastInfoFailure.map { Date().timeIntervalSince($0) < 120 } ?? false
-        if !didUpdateInfo, !failedJustNow {
+        guard !failedJustNow else { return }
+        if !didUpdateInfo {
             await updateInfo()
         }
-        if didUpdateInfo, let presenter = TopViewController.find() {
-            do {
-                try await ConsentForm.loadAndPresentIfRequired(from: presenter)
-            } catch {
-                // No network or no message set up in AdMob. canRequestAds below still gives the right answer.
+        if didUpdateInfo, ConsentInformation.shared.consentStatus == .required {
+            // Loading and showing are two steps: a slow connection cannot hold the player on the win panel, and a form that
+            // comes too late is never shown over the next level.
+            if let form = await loadForm(seconds: 5) {
+                if let presenter = TopViewController.find() {
+                    try? await form.present(from: presenter)
+                }
+            } else {
+                lastInfoFailure = Date()
             }
         }
         refreshPrivacyRow()
 
         if ConsentInformation.shared.canRequestAds {
-            await askTrackingIfUseful()
-            isFinished = true
             UserDefaults.standard.set(true, forKey: finishedKey)
+            if await askTrackingIfUseful() {
+                isFinished = true
+                UserDefaults.standard.set(true, forKey: trackingKey)
+            }
             startAds()
         }
         analytics.log(.consentFinished(
@@ -113,7 +124,7 @@ final class ConsentManager: ObservableObject {
         // C01-14: only a real answer counts. Offline at launch: ask again when the flow runs.
         // Never more than 5 seconds: the player may be waiting on "Next".
         didUpdateInfo = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            let answer = OneAnswer(continuation)
+            let answer = OneAnswer<Bool>(continuation)
             ConsentInformation.shared.requestConsentInfoUpdate(with: parameters) { error in
                 let isGood = error == nil
                 Task { @MainActor in answer.give(isGood) }
@@ -127,17 +138,36 @@ final class ConsentManager: ObservableObject {
         refreshPrivacyRow()
     }
 
+    /// Nil when Google's form did not load in time.
+    private func loadForm(seconds: Double) async -> ConsentForm? {
+        return await withCheckedContinuation { (continuation: CheckedContinuation<ConsentForm?, Never>) in
+            let answer = OneAnswer<ConsentForm?>(continuation)
+            Task { @MainActor in
+                answer.give(try? await ConsentForm.load())
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                answer.give(nil)
+            }
+        }
+    }
+
     private func refreshPrivacyRow() {
         needsPrivacyRow = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
     }
 
-    private func askTrackingIfUseful() async {
+    /// False: it should be asked, but could not be asked now.
+    private func askTrackingIfUseful() async -> Bool {
         guard ATTrackingManager.trackingAuthorizationStatus == .notDetermined,
-              !storageConsentWasRefused else { return }
+              !storageConsentWasRefused else { return true }
         // iOS ignores the request while another window is closing or the app is not active.
-        try? await Task.sleep(nanoseconds: 600_000_000)
-        guard UIApplication.shared.applicationState == .active else { return }
-        _ = await ATTrackingManager.requestTrackingAuthorization()
+        for _ in 0..<5 {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if UIApplication.shared.applicationState == .active {
+                return await ATTrackingManager.requestTrackingAuthorization() != .notDetermined
+            }
+        }
+        return false
     }
 
     /// Someone who just said no to storage in the EU form should not be asked about tracking right after it.
@@ -162,14 +192,14 @@ final class ConsentManager: ObservableObject {
 
 /// Hands a continuation its answer once; a second answer is dropped.
 @MainActor
-private final class OneAnswer {
-    private var continuation: CheckedContinuation<Bool, Never>?
+private final class OneAnswer<Value> {
+    private var continuation: CheckedContinuation<Value, Never>?
 
-    init(_ continuation: CheckedContinuation<Bool, Never>) {
+    init(_ continuation: CheckedContinuation<Value, Never>) {
         self.continuation = continuation
     }
 
-    func give(_ value: Bool) {
+    func give(_ value: Value) {
         continuation?.resume(returning: value)
         continuation = nil
     }
