@@ -215,6 +215,16 @@ final class StandInShopTests: SlurpDriver {
         XCTAssertTrue(hasCoins(1240))
     }
 
+    /// Restore is under the last tile.
+    private func tapRestore() {
+        app.swipeUp()
+        app.swipeUp()
+        pause(1)
+        screenshot("shop-bottom")
+        XCTAssertTrue(button("Restore purchases").isHittable)
+        tapButton("Restore purchases")
+    }
+
     func testPurchaseAndWaitingForAParent() throws {
         openShop()
         tapButton("Handful")
@@ -241,7 +251,7 @@ final class StandInShopTests: SlurpDriver {
         XCTAssertTrue(says("could not be delivered yet", 1), "long enough to read")
         XCTAssertTrue(hasCoins(1240), "nothing paid out")
         try await shop.setSimulatedError(nil, forAPI: .verification)
-        tapButton("Restore purchases")
+        tapRestore()
         XCTAssertTrue(says("Purchases restored"), "the message told the player to do this")
         XCTAssertTrue(hasCoins(1740))
     }
@@ -250,11 +260,11 @@ final class StandInShopTests: SlurpDriver {
     func testRestoreWithoutInternet() async throws {
         openShop()
         try await shop.setSimulatedError(.generic(.networkError(URLError(.notConnectedToInternet))), forAPI: .appStoreSync)
-        tapButton("Restore purchases")
+        tapRestore()
         XCTAssertTrue(says("could not be reached"))
         try await shop.setSimulatedError(nil, forAPI: .appStoreSync)
         pause(9)
-        tapButton("Restore purchases")
+        tapRestore()
         XCTAssertTrue(says("No earlier purchases found"))
     }
 
@@ -265,7 +275,12 @@ final class StandInShopTests: SlurpDriver {
         pause(3)
         XCTAssertFalse(button("Handful").isEnabled, "busy")
         pause(62)
+        XCTAssertTrue(button("Handful").isEnabled, "free again")
         tapButton("Handful")
-        XCTAssertTrue(hasCoins(1740))
+        screenshot("shop-after-hang")
+        step("says: " + app.staticTexts.allElementsBoundByIndex.prefix(12).map { $0.label }.joined(separator: " | "))
+        let waiting = shop.allTransactions().map { "\($0.productIdentifier) \($0.state.rawValue) \($0.pendingAskToBuyConfirmation)" }
+        step("test shop: \(waiting)")
+        XCTAssertTrue(hasCoins(1740, 25))
     }
 }

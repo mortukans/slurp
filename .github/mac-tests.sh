@@ -282,6 +282,12 @@ fleet)
   # 2026-12-25: unit tests, the FleetTests UI tests (real asserts), and the start while iOS's notification service does
   # not answer (stopped on purpose, only in the simulator made here), then a few pictures.
   FAIL=0
+  if [ "$(awk 'NR==1{print $2}' ../.github/mac-part.txt)" = "shop" ]; then   # only the test shop, while working on it
+    uitest shop SlurpUITests/StandInShopTests; export_shots
+    grep -E "error:|Test Case .*(passed|failed)|\[STEP" "$OUT/logs/uitest-shop.txt"
+    grep -qF "** TEST EXECUTE SUCCEEDED **" "$OUT/logs/uitest-shop.txt" || FAIL=1
+    exit $FAIL
+  fi
   xcodebuild test-without-building "${XC[@]}" -only-testing:SlurpTests -parallel-testing-enabled NO 2>&1 | tee "$OUT/logs/tests.txt" | grep -E "error:|Executed|failed" || true
   grep -qF "** TEST EXECUTE SUCCEEDED **" "$OUT/logs/tests.txt" || FAIL=1
   stamp "unit tests done (fail=$FAIL)"
