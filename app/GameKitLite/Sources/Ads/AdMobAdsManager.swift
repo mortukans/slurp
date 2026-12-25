@@ -8,6 +8,7 @@ final class AdMobAdsManager: AdsManaging {
     private(set) var isShowingFullScreenAd = false
     var onFullScreenChange: ((Bool) -> Void)?
     var onReadinessChange: (() -> Void)?
+    var onLateAd: ((FullScreenAdKind) -> Void)?
 
     private let config: AppConfig
     private let analytics: AnalyticsLogging
@@ -32,11 +33,14 @@ final class AdMobAdsManager: AdsManaging {
     private var bannerView: BannerView?
     private var bannerWidth: CGFloat = 0
     private let bannerRelay = BannerRelay()
+    /// The last banner request failed (offline). `banner(width:unitID:)` asks again, at most every 30 seconds.
+    private var bannerFailedAt: Date?
 
     init(config: AppConfig, analytics: AnalyticsLogging) {
         self.config = config
         self.analytics = analytics
-        bannerRelay.onFail = { message in
+        bannerRelay.onFail = { [weak self] message in
+            Task { @MainActor [weak self] in self?.bannerFailedAt = Date() }
             analytics.log(.adLoadFailed(kind: "banner", message: message))
         }
     }
@@ -207,6 +211,7 @@ final class AdMobAdsManager: AdsManaging {
                 // C01-15: the game went on without it. Stop board and sound while it covers the screen.
                 self.isShowingFullScreenAd = true
                 self.onFullScreenChange?(true)
+                self.onLateAd?(kind)
             }
         }
         relay.onPaid = { [weak self] amount, currency in self?.logPaid(kind, amount: amount, currency: currency) }
@@ -290,8 +295,14 @@ final class AdMobAdsManager: AdsManaging {
     /// Set the refresh time (60 seconds is a good start) in the AdMob website, not here.
     private func banner(width: CGFloat, unitID: String) -> BannerView {
         if let existing = bannerView, abs(bannerWidth - width) < 1 {
+            // Offline at the first try: nothing else asks again.
+            if let failedAt = bannerFailedAt, Date().timeIntervalSince(failedAt) > 30 {
+                bannerFailedAt = nil
+                existing.load(Request())
+            }
             return existing
         }
+        bannerFailedAt = nil
         let view = BannerView(adSize: bannerSize(width: width))
         view.adUnitID = unitID
         view.rootViewController = TopViewController.find()

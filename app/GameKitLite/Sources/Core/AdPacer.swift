@@ -85,6 +85,18 @@ struct AdHistory: Codable, Equatable {
         playedSinceLastFullScreenAd = false
     }
 
+    /// This history with one more ad; `kind` is FullScreenAdKind's raw value (Core knows no ad types).
+    func recording(_ kind: String, at time: TimeInterval) -> AdHistory {
+        var copy = self
+        switch kind {
+        case "interstitial": copy.recordInterstitial(at: time)
+        case "rewarded": copy.recordRewarded(at: time)
+        case "app_open": copy.recordAppOpen(at: time)
+        default: break
+        }
+        return copy
+    }
+
     /// Call when a level starts and on every move. It is cheap.
     mutating func recordPlay() {
         playedSinceLastFullScreenAd = true

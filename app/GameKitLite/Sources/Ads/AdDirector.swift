@@ -58,6 +58,22 @@ final class AdDirector: ObservableObject {
         self.analytics = analytics
         history = save.value(AdHistory.self, key: AdHistory.saveKey) ?? AdHistory()
         ads.onReadinessChange = { [weak self] in self?.updateReadiness() }
+        ads.onLateAd = { [weak self] kind in
+            guard let self = self else { return }
+            self.history = self.history.recording(kind.rawValue, at: Date().timeIntervalSince1970)
+        }
+    }
+
+    /// While an ad is on the screen the save already says it was shown: closing the game during the ad must not bring the
+    /// next one early. `settle` writes afterwards what really happened.
+    private func saveAsShown(_ kind: FullScreenAdKind) {
+        guard ads.isReady(kind) else { return }
+        save.setValue(history.recording(kind.rawValue, at: Date().timeIntervalSince1970), key: AdHistory.saveKey)
+        save.flush()
+    }
+
+    private func settle() {
+        save.setValue(history, key: AdHistory.saveKey)
     }
 
     private func updateReadiness() {
@@ -131,7 +147,9 @@ final class AdDirector: ObservableObject {
             #endif
             return false
         case .show:
+            saveAsShown(.interstitial)
             let shown = await ads.showInterstitial()
+            defer { settle() }
             #if DEBUG
             debugLog("interstitial", trigger.rawValue, level: level, context: context,
                      result: shown ? "shown" : "skipped", reason: shown ? "pacer allowed" : "pacer allowed, no ad ready")
@@ -159,7 +177,9 @@ final class AdDirector: ObservableObject {
         guard AdPacer.rewarded(rules: config.values.ads).shouldShow else { return .notAvailable }
         // C01-08: the first tap starts the SDK, and after each ad the next one still has to load.
         if !ads.isReady(.rewarded) { await ads.waitForRewarded(seconds: 5) }
+        saveAsShown(.rewarded)
         let outcome = await ads.showRewarded()
+        defer { settle() }
         #if DEBUG
         debugLog("rewarded", placement.rawValue, level: nil, context: makeContext(currentLevel: nil),
                  result: outcome == .notAvailable ? "skipped" : "shown", reason: "player tap, outcome \(outcome)")
@@ -212,7 +232,9 @@ final class AdDirector: ObservableObject {
             }
             return
         }
+        saveAsShown(.appOpen)
         let shown = await ads.showAppOpen()
+        defer { settle() }
         #if DEBUG
         debugLog("appOpen", "return", level: nil, context: context, result: shown ? "shown" : "skipped",
                  reason: shown ? "pacer allowed" : "pacer allowed, no ad ready")
