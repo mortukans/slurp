@@ -50,6 +50,13 @@ final class ShellProgress: ObservableObject {
                 self?.model.setNumbers(ProgressNumbers(economy: values.economy, ads: values.ads))
             }
             .store(in: &watchers)
+        // The reminder switch can go off by itself (notifications switched off in the iPhone Settings).
+        services.save.$data
+            .map { $0.settings.reminderOn }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &watchers)
         services.store.$entitlements
             .removeDuplicates()
             .sink { [weak self] owned in
