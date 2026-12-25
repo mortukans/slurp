@@ -254,8 +254,9 @@ final class StandInShopTests: SlurpDriver {
         XCTAssertTrue(hasCoins(1240), "nothing paid out")
         try await shop.setSimulatedError(nil, forAPI: .verification)
         tapRestore()
-        step("says: " + app.staticTexts.allElementsBoundByIndex.prefix(4).map { $0.label }.joined(separator: " | "))
-        XCTAssertTrue(says("Purchases restored"), "the message told the player to do this")
+        let texts = app.staticTexts.allElementsBoundByIndex.prefix(4).map { $0.label }   // the short note is gone in 1.7 s
+        step("says: " + texts.joined(separator: " | "))
+        XCTAssertTrue(texts.contains("Purchases restored"), "the message told the player to do this")
         XCTAssertTrue(hasCoins(1740))
     }
 

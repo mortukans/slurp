@@ -22,8 +22,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-15-intel   # arm64 Macs are often "not acquired"; this image has Xcode 26 too
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: app
