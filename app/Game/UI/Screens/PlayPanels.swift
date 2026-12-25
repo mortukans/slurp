@@ -29,6 +29,8 @@ struct WinScreen: View {
     @State private var stamped = 0
     @State private var shownCoins = 0
     @State private var spin = false
+    @State private var didStart = false
+    @State private var soundTask: Task<Void, Never>?
 
     private let stars: Int
     private let title: String
@@ -123,6 +125,7 @@ struct WinScreen: View {
             }
         }
         .onAppear(perform: start)
+        .onDisappear { soundTask?.cancel() }
         .onChange(of: coins) { _, new in
             // Double coins: the number counts up to the new amount.
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.55)) { shownCoins = new }
@@ -179,6 +182,9 @@ struct WinScreen: View {
     }
 
     private func start() {
+        // The panel "appears" again when a full screen ad (Double coins) closes: no second round of stars.
+        guard !didStart else { return }
+        didStart = true
         let stagger = Double(SlurpTokens.number("timing.starStampStagger", 220)) / 1000
         playSounds(stagger: stagger)
         if reduceMotion {
@@ -201,7 +207,7 @@ struct WinScreen: View {
         let stars = self.stars
         let coinTicks = coins > 0 ? min(8, max(1, coins / 10)) : 0
         let opensPlace = newPlace != nil
-        Task { @MainActor in
+        soundTask = Task { @MainActor in
             var clock = 0.0
             func wait(until time: Double) async {
                 if time > clock { try? await Task.sleep(nanoseconds: UInt64((time - clock) * 1_000_000_000)) }
@@ -210,14 +216,17 @@ struct WinScreen: View {
             let stamps: [SoundEvent] = [.star1, .star2, .star3]
             for index in 0..<stars {
                 await wait(until: 0.25 + Double(index) * stagger)
+                if Task.isCancelled { return }
                 Sound.play(stamps[index])
             }
             for tick in 0..<coinTicks {
                 await wait(until: max(0.4, 0.25 + Double(stars) * stagger) + Double(tick) * 0.06)
+                if Task.isCancelled { return }
                 Sound.play(.coin, haptic: tick == 0)
             }
             if opensPlace {
                 await wait(until: clock + 0.3)
+                if Task.isCancelled { return }
                 Sound.play(.unlock)
             }
         }
