@@ -25,6 +25,13 @@ final class MockAdsManager: AdsManaging {
     }
 
     func showInterstitial() async -> Bool {
+        #if DEBUG
+        if DebugStandIns.isOn("-latead"), DebugStandIns.adsShown == 0, !isLateAdComing {
+            isLateAdComing = true
+            Task { await showLateAd() }
+            return false
+        }
+        #endif
         return await pretend(.interstitial)
     }
 
@@ -37,11 +44,36 @@ final class MockAdsManager: AdsManaging {
         return didShow ? rewardedResult : .notAvailable
     }
 
+    #if DEBUG
+    private var isLateAdComing = false
+
+    /// The same calls as AdMobAdsManager's late ad.
+    private func showLateAd() async {
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        isShowingFullScreenAd = true
+        onFullScreenChange?(true)
+        onLateAd?(.interstitial)
+        DebugStandIns.adsShown += 1
+        await DebugStandIns.showAdPage(seconds: 6)
+        isShowingFullScreenAd = false
+        onFullScreenChange?(false)
+    }
+    #endif
+
     private func pretend(_ kind: FullScreenAdKind) async -> Bool {
         guard isAdAvailable, !isShowingFullScreenAd else { return false }
         isShowingFullScreenAd = true
         onFullScreenChange?(true)
+        #if DEBUG
+        DebugStandIns.adsShown += 1
+        if DebugStandIns.isOn("-adpage") {
+            await DebugStandIns.showAdPage(seconds: 8)
+        } else {
+            try? await Task.sleep(nanoseconds: UInt64(max(0, adSeconds) * 1_000_000_000))
+        }
+        #else
         try? await Task.sleep(nanoseconds: UInt64(max(0, adSeconds) * 1_000_000_000))
+        #endif
         shown.append(kind)
         isShowingFullScreenAd = false
         onFullScreenChange?(false)

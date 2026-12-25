@@ -248,6 +248,8 @@ final class AdDirector: ObservableObject {
     }
 
     #if DEBUG
+    var debugHasInterstitialOnRecord: Bool { history.lastInterstitialAt != nil }
+
     /// R01 review helper (DEBUG only): one line per ad decision, for logs/ads-log.txt
     /// (`log stream --predicate 'subsystem == "lv.slurp.app" AND category == "ads-debug"'`).
     private static let debugLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "game", category: "ads-debug")

@@ -159,6 +159,8 @@ targets:
     platform: iOS
     sources:
       - path: SlurpUITests
+      - path: Products.storekit             # the local test shop (StandInShopTests)
+        buildPhase: resources
     dependencies:
       - target: Slurp
     settings:

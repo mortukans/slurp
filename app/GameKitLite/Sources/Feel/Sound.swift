@@ -28,6 +28,9 @@ enum Sound {
 
     /// Sound and (when `haptic` is true) the event's vibration. `pitch` 1 = as recorded.
     static func play(_ event: SoundEvent, volume: Float = 1, pitch: Float = 1, haptic: Bool = true) {
+        #if DEBUG
+        if [.star1, .star2, .star3].contains(event) { DebugStandIns.starSounds += 1 }
+        #endif
         audio?.play(event: event, volume: volume, pitch: pitch)
         if haptic {
             haptics?.play(event.spec.haptic)

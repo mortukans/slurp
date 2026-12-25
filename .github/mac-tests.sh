@@ -288,6 +288,16 @@ fleet)
   xcodebuild test-without-building "${XU[@]}" -only-testing:SlurpUITests/FleetTests 2>&1 | tee "$OUT/logs/uitest-fleet.txt" | grep -E "error:|Test Case .*(passed|failed)" || true
   grep -qF "** TEST EXECUTE SUCCEEDED **" "$OUT/logs/uitest-fleet.txt" || FAIL=1
   stamp "FleetTests done (fail=$FAIL)"
+  # Second look 2026-12-25: a real page as the ad, Google's real form (fresh install each), the local test shop.
+  for t in StandInAdTests StandInShopTests StandInLiveTests/testSlowConsentFormDoesNotHoldThePlayer StandInLiveTests/testMissedTrackingQuestionAndBannerComeAgain; do
+    case $t in StandInLiveTests*) fresh_install; xcrun simctl install "$U390" "$APP";; esac
+    n=${t##*/}
+    uitest "$n" "SlurpUITests/$t"
+    grep -E "error:|Test Case .*(passed|failed)|\[STEP .*(waited|paid|banner:)" "$OUT/logs/uitest-$n.txt" || true
+    grep -qF "** TEST EXECUTE SUCCEEDED **" "$OUT/logs/uitest-$n.txt" || FAIL=1
+  done
+  export_shots
+  stamp "StandInTests done (fail=$FAIL)"
   notifpids() { xcrun simctl spawn "$U390" launchctl list | awk 'tolower($3) ~ /usernotif/ && $1 ~ /^[0-9]+$/ {print $1}'; }
   for k in normal frozen1 frozen2; do
     xcrun simctl terminate "$U390" "$BUNDLE" >/dev/null 2>&1 || true

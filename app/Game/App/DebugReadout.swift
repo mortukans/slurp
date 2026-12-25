@@ -79,6 +79,8 @@ struct DebugReadout: View {
     let mode: String
     /// The wallet, read live (C01 retest: Double coins pays, a revive with coins pays once).
     var coins: () -> Int = { -1 }
+    /// An interstitial is on record for the pause between ads.
+    var hasAdOnRecord: () -> Bool = { false }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.2)) { _ in
@@ -116,7 +118,13 @@ struct DebugReadout: View {
             String(format: "worst=%.0f", scene?.debugWorstFrameMs ?? 0),
             String(format: "mem=%.1f", meter.memoryMB),
             "c=\(coins())",
-            "pz=\(scene?.isPaused == true ? 1 : 0)"
+            "pz=\(scene?.isPaused == true ? 1 : 0)",
+            "star=\(DebugStandIns.starSounds)",
+            "ads=\(DebugStandIns.adsShown)",
+            "li=\(hasAdOnRecord() ? 1 : 0)",
+            "bnok=\(DebugStandIns.bannersLoaded)",
+            "bnfail=\(DebugStandIns.bannersFailed)",
+            "late=\(DebugStandIns.formsTooLate)"
         ]
         return parts.joined(separator: ";")
     }

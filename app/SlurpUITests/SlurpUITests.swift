@@ -20,6 +20,8 @@ struct Dbg {
     var coins = -1
     /// The SpriteKit scene stands still (a panel is open).
     var paused = false
+    /// DebugStandIns: star sounds played, ads shown, interstitial on record, banners loaded / failed, forms too late.
+    var more: [String: Int] = [:]
 
     init?(_ label: String) {
         guard label.contains("st=") else { return nil }
@@ -34,6 +36,7 @@ struct Dbg {
             case "c": coins = Int(kv[1]) ?? -1
             case "ad": ad = kv[1] == "1"
             case "pz": paused = kv[1] == "1"
+            case "star", "ads", "li", "bnok", "bnfail", "late": more[kv[0]] = Int(kv[1]) ?? -1
             case "h": hearts = Int(kv[1]) ?? 0
             case "left": left = Int(kv[1]) ?? 0
             case "nx": next = Dbg.point(kv[1])

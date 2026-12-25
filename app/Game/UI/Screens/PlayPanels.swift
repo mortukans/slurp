@@ -185,7 +185,10 @@ struct WinScreen: View {
         // The panel "appears" again when a full screen ad (Double coins) closes: no second round of stars.
         guard !didStart else { return }
         didStart = true
-        let stagger = Double(SlurpTokens.number("timing.starStampStagger", 220)) / 1000
+        var stagger = Double(SlurpTokens.number("timing.starStampStagger", 220)) / 1000
+        #if DEBUG
+        if DebugStandIns.isOn("-slowstars") { stagger = 3 }
+        #endif
         playSounds(stagger: stagger)
         if reduceMotion {
             stamped = 3

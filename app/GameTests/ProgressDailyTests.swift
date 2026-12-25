@@ -153,6 +153,63 @@ final class ProgressDailyTests: XCTestCase {
         XCTAssertEqual(model.recordDailyWin(stars: 3, hard: false).streak, 3)
     }
 
+    /// The phone came up with a date long ago (flat battery, wrong date set by hand) and the game was opened then:
+    /// the real nights and the streak must be back with the right date, and that day must pay nothing twice.
+    func testClockOnceFarBackKeepsTheRealStreak() {
+        let clock = ProgressTestClock("2026-12-18 12:00")
+        let folder = ProgressTestKit.folder()
+        var model = ProgressTestKit.model(clock, folder: folder)
+        model.setEntitlements(pass: true, removeAds: false)
+        for day in 18...25 {
+            clock.set("2026-12-\(day) 12:00")
+            model.refreshDay()
+            XCTAssertNotNil(model.claimGift(twice: false))
+            XCTAssertEqual(model.recordDailyWin(stars: 3, hard: false).streak, day - 17)
+        }
+        for _ in 0..<3 { XCTAssertEqual(model.useHelper(.hint, level: 20), .passFree) }
+        let coins = model.coins
+
+        clock.set("2025-01-01 00:10")
+        model = ProgressTestKit.model(clock, folder: folder)
+        model.refreshDay()
+        XCTAssertFalse(model.isGiftReady)
+        XCTAssertEqual(model.freeHintsLeft, 0)
+
+        clock.set("2026-12-25 13:00")
+        model = ProgressTestKit.model(clock, folder: folder)
+        model.refreshDay()
+        XCTAssertEqual(model.dailyStreak, 8, "the real streak is back")
+        XCTAssertTrue(model.isDailyDone, "today's bowl was solved")
+        XCTAssertFalse(model.isGiftReady, "today's gift was taken")
+        XCTAssertEqual(model.freeHintsLeft, 0, "today's free hints were used")
+        XCTAssertEqual(model.coins, coins, "nothing was paid twice")
+
+        clock.set("2026-12-26 09:00")
+        XCTAssertEqual(model.refreshDay(), 50)
+        XCTAssertTrue(model.isGiftReady)
+        XCTAssertEqual(model.recordDailyWin(stars: 3, hard: false).streak, 9)
+    }
+
+    /// The day solved with the clock ahead comes round for real: the streak built since then goes on.
+    func testDaySolvedAheadDoesNotBreakTheStreakWhenItComes() {
+        let clock = ProgressTestClock("2026-12-01 12:00")
+        let model = ProgressTestKit.model(clock)
+        clock.set("2026-12-20 12:00")
+        model.refreshDay()
+        _ = model.recordDailyWin(stars: 3, hard: false)
+        clock.set("2026-12-01 13:00")
+        model.refreshDay()
+        for day in 1...19 {
+            clock.set(String(format: "2026-12-%02d 14:00", day))
+            model.refreshDay()
+            XCTAssertEqual(model.recordDailyWin(stars: 3, hard: false).streak, day)
+        }
+        clock.set("2026-12-20 09:00")
+        model.refreshDay()
+        XCTAssertTrue(model.isDailyDone, "solved already, with the clock ahead")
+        XCTAssertEqual(model.dailyStreak, 20)
+    }
+
     func testWeekRowAndCountdown() {
         // 2026-12-23 is a Wednesday.
         let clock = ProgressTestClock("2026-12-22 12:00")

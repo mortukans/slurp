@@ -281,6 +281,10 @@ final class Store: ObservableObject {
         return await buy(kind)
     }
 
+    #if DEBUG
+    private var didHang = false
+    #endif
+
     func buy(_ kind: ProductKind) async -> PurchaseOutcome {
         // Remove Ads is not sold to a pass owner (QA E11); the screens hide it, this is the second lock.
         if kind == .removeAds, !StoreOfferRules.offersRemoveAds(entitlements) { return .failed }
@@ -293,6 +297,12 @@ final class Store: ObservableObject {
 
         let outcome: PurchaseOutcome
         do {
+            #if DEBUG
+            if DebugStandIns.isOn("-purchasehangs"), !didHang {
+                didHang = true
+                try await Task.sleep(nanoseconds: 3_600_000_000_000)
+            }
+            #endif
             let result = try await product.purchase()
             switch result {
             case .success(let verification):

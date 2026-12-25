@@ -40,7 +40,12 @@ final class AdMobAdsManager: AdsManaging {
         self.config = config
         self.analytics = analytics
         bannerRelay.onFail = { [weak self] message in
-            Task { @MainActor [weak self] in self?.bannerFailedAt = Date() }
+            Task { @MainActor [weak self] in
+                self?.bannerFailedAt = Date()
+                #if DEBUG
+                DebugStandIns.bannersFailed += 1
+                #endif
+            }
             analytics.log(.adLoadFailed(kind: "banner", message: message))
         }
     }
@@ -298,6 +303,9 @@ final class AdMobAdsManager: AdsManaging {
             // Offline at the first try: nothing else asks again.
             if let failedAt = bannerFailedAt, Date().timeIntervalSince(failedAt) > 30 {
                 bannerFailedAt = nil
+                #if DEBUG
+                existing.adUnitID = unitID
+                #endif
                 existing.load(Request())
             }
             return existing
@@ -305,6 +313,9 @@ final class AdMobAdsManager: AdsManaging {
         bannerFailedAt = nil
         let view = BannerView(adSize: bannerSize(width: width))
         view.adUnitID = unitID
+        #if DEBUG
+        if DebugStandIns.isOn("-bannerfail") { view.adUnitID = "ca-app-pub-0000000000000000/0000000000" }
+        #endif
         view.rootViewController = TopViewController.find()
         view.delegate = bannerRelay
         view.load(Request())
@@ -350,6 +361,12 @@ private final class FullScreenRelay: NSObject, FullScreenContentDelegate {
 
 private final class BannerRelay: NSObject, BannerViewDelegate {
     var onFail: ((String) -> Void)?
+
+    #if DEBUG
+    func bannerViewDidReceiveAd(_ bannerView: BannerView) {
+        Task { @MainActor in DebugStandIns.bannersLoaded += 1 }
+    }
+    #endif
 
     func bannerView(_ bannerView: BannerView, didFailToReceiveAdWithError error: Error) {
         let action = onFail

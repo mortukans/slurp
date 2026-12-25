@@ -75,6 +75,9 @@ final class ConsentManager: ObservableObject {
                 }
             } else {
                 lastInfoFailure = Date()
+                #if DEBUG
+                DebugStandIns.formsTooLate += 1
+                #endif
             }
         }
         refreshPrivacyRow()
@@ -143,6 +146,9 @@ final class ConsentManager: ObservableObject {
         return await withCheckedContinuation { (continuation: CheckedContinuation<ConsentForm?, Never>) in
             let answer = OneAnswer<ConsentForm?>(continuation)
             Task { @MainActor in
+                #if DEBUG
+                if DebugStandIns.isOn("-slowconsent") { try? await Task.sleep(nanoseconds: 20_000_000_000) }
+                #endif
                 answer.give(try? await ConsentForm.load())
             }
             Task { @MainActor in
@@ -160,6 +166,12 @@ final class ConsentManager: ObservableObject {
     private func askTrackingIfUseful() async -> Bool {
         guard ATTrackingManager.trackingAuthorizationStatus == .notDetermined,
               !storageConsentWasRefused else { return true }
+        #if DEBUG
+        if DebugStandIns.isOn("-missatt"), !DebugStandIns.didMissTracking {
+            DebugStandIns.didMissTracking = true
+            return false
+        }
+        #endif
         // iOS ignores the request while another window is closing or the app is not active.
         for _ in 0..<5 {
             try? await Task.sleep(nanoseconds: 600_000_000)

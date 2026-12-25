@@ -145,7 +145,8 @@ struct ShellPlayView: View {
                     DebugReadout(stage: stage,
                                  origin: CGPoint(x: global.x + insets.leading, y: global.y + insets.top),
                                  overlay: debugOverlayName, isShowingAd: director.isShowingAd, mode: debugModeName,
-                                 coins: { [progress] in progress.coins })
+                                 coins: { [progress] in progress.coins },
+                                 hasAdOnRecord: { [director] in director.debugHasInterstitialOnRecord })
                 }
                 #endif
             }
