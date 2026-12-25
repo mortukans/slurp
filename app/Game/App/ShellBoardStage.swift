@@ -103,11 +103,28 @@ final class ShellBoardStage: ObservableObject {
     private(set) var rim = "lantern"
     /// The painting under the broth: from the level file; by the day for the Daily Bowl, by the bowl for Midnight Menu.
     private(set) var picture = 0
+    /// What the play screen last asked for (`setPaused`).
+    private var isPaused = false
+    private var wakeObserver: NSObjectProtocol?
     /// Midnight Menu: this bowl was counted at the winning tap.
     private var isBowlCounted = false
 
     init(mode: ShellPlayMode) {
         self.mode = mode
+        // SpriteKit sets every scene running again when the app comes back, also the one under an open panel.
+        wakeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.holdPause() }
+        }
+    }
+
+    deinit {
+        if let wakeObserver { NotificationCenter.default.removeObserver(wakeObserver) }
+    }
+
+    private func holdPause() {
+        if isPaused, let scene = scene, !scene.isPaused { scene.isPaused = true }
     }
 
     /// Opens the board. `resume`: the engine state of a board the player left (killed app). A lost board shows its
@@ -485,6 +502,7 @@ final class ShellBoardStage: ObservableObject {
     }
 
     func setPaused(_ paused: Bool) {
+        isPaused = paused
         scene?.isPaused = paused
         if !paused {
             scene?.ignoreTouchesBriefly()
